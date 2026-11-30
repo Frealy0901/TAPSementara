@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Alert Queue{% endblock %}
+{% block page_title %}Alert Queue &amp; Triage{% endblock %}
+{% block page_subtitle %}Prioritized stream of suspicious alerts flagged by detection engines.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/alert-queue.css">{% endblock %}
+
+{% block content %}
+<section class="view active alert-queue-view" id="view-alerts" data-title="Alert Queue Management" data-subtitle="Manage and triage incoming AML threat and compliance alerts.">
+  <div class="page-heading">
+    <div>
+      <span class="editorial-eyebrow">MONITORING &amp; TRIAGE</span>
+      <h1 class="page-title">Alert Queue <em>&amp; Investigation</em></h1>
+      <p class="page-subtitle">Prioritized stream of suspicious alerts flagged by unsupervised and supervised machine learning engines.</p>
+    </div>
+    <div class="button-row">
+      <button class="btn secondary" id="exportAlertsBtn">Export CSV</button>
+      <button class="btn" data-go="alert-detail">Open Selected Alert</button>
+    </div>
+  </div>
+
+  <!-- GLOBAL DATASET SELECTOR -->
+  <div id="globalDatasetSelectorContainer"></div>
+
+  <!-- FILTER PANEL -->
+  <section class="panel filter-panel">
+    <div class="panel-head">
+      <div>
+        <h2>Alert Filter Engine <span class="tag cyan">Account Stream</span></h2>
+        <p class="muted">Triage dan filter akun terindikasi mencurigakan berdasarkan batch upload, prioritas, tipe deteksi, atau agregasi seluruh data.</p>
+      </div>
+      <button class="subtle-action" id="resetAlertFilters">Reset All Filters</button>
+    </div>
+    <div class="filter-grid">
+      <input id="alertSearch" class="field" type="search" placeholder="Cari Account ID atau nama Customer...">
+      <select id="alertPriorityFilter" class="field-select">
+        <option value="">Priority: All</option>
+        <option value="CRITICAL">Priority: Critical</option>
+        <option value="HIGH">Priority: High</option>
+        <option value="MEDIUM">Priority: Medium</option>
+        <option value="LOW">Priority: Low</option>
+      </select>
+      <select id="alertTypeFilter" class="field-select">
+        <option value="">Detection Type: All</option>
+        <option value="FRAUD">Fraud</option>
+        <option value="AML">AML</option>
+      </select>
+      <select id="alertAssigneeFilter" class="field-select">
+        <option value="">Assigned: Anyone</option>
+        <option value="Andi Saputra">Andi Saputra</option>
+        <option value="Analyst User">Analyst User</option>
+        <option value="Administrator FCIP">Administrator FCIP</option>
+        <option value="Budi Santoso">Budi Santoso</option>
+        <option value="Faisal Rahman">Faisal Rahman</option>
+        <option value="Unassigned">Unassigned</option>
+      </select>
+      <select id="alertStatusFilter" class="field-select">
+        <option value="">Status: All</option>
+        <option value="OPEN">OPEN</option>
+        <option value="IN PROGRESS">IN PROGRESS</option>
+        <option value="UNDER INVESTIGATION">UNDER INVESTIGATION</option>
+        <option value="ESCALATED">ESCALATED</option>
+        <option value="CLOSED">CLOSED</option>
+      </select>
+    </div>
+    <div class="filter-footer">
+      <span id="alertCountText" class="muted" style="font-size:11px">Menampilkan akun terindikasi</span>
+      <div></div>
+    </div>
+  </section>
+
+  <!-- TABLE PANEL -->
+  <section class="panel table-panel">
+    <div class="table-toolbar">
+      <div>
+        <strong>Incoming Alert Records</strong><br>
+        <small id="alertQueueHint" class="muted">Akun terindikasi mencurigakan dari Fraud dan AML · Diurutkan skor risiko tertinggi &amp; volume alert.</small>
+      </div>
+      <span class="tag gray" id="alertQueueSource">Dataset active</span>
+    </div>
+    <div class="table-wrap">
+      <table class="critical-accounts-table">
+        <thead>
+          <tr>
+            <th class="nowrap" style="width:50px">No.</th>
+            <th>Account ID</th>
+            <th>Customer</th>
+            <th>Alert Type</th>
+            <th>Priority</th>
+            <th class="nowrap text-right" style="text-align:right">Total Alerts</th>
+            <th class="nowrap text-right" style="text-align:right">Highest Risk Score</th>
+            <th class="nowrap text-right" style="text-align:right">Total Transaction Amount</th>
+            <th>Status</th>
+            <th>Analyst</th>
+          </tr>
+        </thead>
+        <tbody id="alertQueueBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <span id="alertPaginationText">Page 1</span>
+      <div class="page-nums">
+        <button id="alertPrevPage" type="button" disabled>Previous</button>
+        <button id="alertNextPage" type="button" disabled>Next</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       ACCOUNT INTERACTIVE DETAIL MODAL (SECTIONS A, B, C, D, E)
+       ===================================================================== -->
+  <div class="modal-backdrop" id="accountDetailBackdrop" style="display:none">
+    <div class="account-modal-container">
+      <!-- Header -->
+      <div class="acct-modal-header">
+        <div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="tag gray" id="acctModalIcon">ACCT</span>
+            <h2 id="acctModalTitle">Account Detail</h2>
+            <span class="tag cyan" id="acctModalTypeTag">AML CONTEXT</span>
+          </div>
+          <small class="muted" style="font-size:11px;margin-top:2px;display:block" id="acctModalSubtitle">Comprehensive profile, transaction flow, and risk factors from MariaDB</small>
+        </div>
+        <button type="button" class="icon-btn" id="closeAccountModalBtn" style="font-size:16px;color:var(--text-muted);cursor:pointer;background:none;border:none">✕</button>
+      </div>
+
+      <!-- Scrollable Body -->
+      <div class="acct-modal-body" id="acctModalBody">
+        <!-- Loading state -->
+        <div id="acctModalLoading" class="acct-modal-loading">
+          Memuat detail akun dari database MariaDB...
+        </div>
+
+        <!-- Content Container -->
+        <div id="acctModalContent" style="display:none;flex-direction:column;gap:16px">
+          <!-- SECTION A: ACCOUNT SUMMARY -->
+          <div class="acct-section">
+            <div class="acct-section-title">
+              <span>A. Ringkasan Akun (Account Summary)</span>
+              <span class="tag red" id="acctRiskPill" style="font-size:10px">RISK: HIGH</span>
+            </div>
+            <div class="grid stats-grid" style="grid-template-columns:repeat(4,1fr);gap:10px">
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Customer Name</small><strong id="acctSummaryName" style="color:var(--text-primary);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Account Type</small><strong id="acctSummaryType" style="color:var(--text-primary);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Currency / Status</small><strong id="acctSummaryStatus" style="color:var(--text-primary);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Total Alerts</small><strong id="acctSummaryAlerts" style="color:var(--red);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Total Transaksi</small><strong id="acctSummaryTxCount" style="color:var(--accent);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Total Nominal</small><strong id="acctSummaryTotalAmount" style="color:var(--text-primary);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Nominal Mencurigakan</small><strong id="acctSummarySuspAmount" style="color:var(--red);font-size:12px">—</strong></div>
+              <div class="stat-card" style="padding:10px;background:var(--bg-dark);border:1px solid var(--border-hairline)"><small class="stat-top">Skor / Level Risiko</small><strong id="acctSummaryRiskScore" style="color:var(--amber);font-size:12px">—</strong></div>
+            </div>
+          </div>
+
+          <!-- SECTION B: TRANSACTION PATTERN ANALYSIS (BAR CHART) -->
+          <div class="acct-section">
+            <div class="acct-section-title">
+              <span>B. Analisis Pola Transaksi (Transaction Pattern Analysis)</span>
+            </div>
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px">
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:11px;color:var(--text-muted)">
+                  <span>Volume Arus Dana per Periode (IN vs OUT)</span>
+                  <span><span style="color:var(--accent)">■ Masuk (IN)</span> &nbsp; <span style="color:var(--red)">■ Keluar (OUT)</span></span>
+                </div>
+                <div id="acctPatternChartWrap" style="height:150px;background:var(--bg-dark);border:1px solid var(--border-hairline);border-radius:2px;padding:12px;display:flex;align-items:flex-end;gap:16px;justify-content:space-around">
+                  <!-- Dynamic period bars -->
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div style="font-size:11px;color:var(--text-muted)">Komposisi Transaksi:</div>
+                <div id="acctNormalSuspMeter" style="font-size:11px;display:flex;flex-direction:column;gap:6px">
+                  <!-- dynamic normal vs susp meters -->
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:6px">Channel Digunakan:</div>
+                <div id="acctChannelsList" style="display:flex;flex-wrap:wrap;gap:6px">
+                  <!-- dynamic channel pills -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION C & D: RECOMMENDATION ALERT & RISK MANAGEMENT -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <!-- SECTION C: RECOMMENDATION ALERT -->
+            <div class="acct-section">
+              <div class="acct-section-title">
+                <span>C. Rekomendasi &amp; Anomali Terdeteksi</span>
+              </div>
+              <div id="acctRecommendationsList" style="display:flex;flex-direction:column;gap:8px">
+                <!-- dynamic recommendations -->
+              </div>
+            </div>
+
+            <!-- SECTION D: RISK MANAGEMENT -->
+            <div class="acct-section">
+              <div class="acct-section-title">
+                <span>D. Manajemen Risiko Akun</span>
+              </div>
+              <div id="acctRiskMgmtBody" style="font-size:11px;display:flex;flex-direction:column;gap:8px">
+                <!-- dynamic risk drivers, priority, next actions -->
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION E: RELATED TRANSACTIONS TABLE -->
+          <div class="acct-section">
+            <div class="acct-section-title">
+              <span>E. Riwayat Transaksi Terkait (Related Transactions)</span>
+              <span style="font-size:10px;color:var(--text-muted)">Catatan transaksi terbaru dari database</span>
+            </div>
+            <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border-hairline);border-radius:2px">
+              <table style="width:100%;font-size:11px;border-collapse:collapse">
+                <thead>
+                  <tr style="background:var(--bg-deep);position:sticky;top:0;border-bottom:1px solid var(--border)">
+                    <th style="padding:7px 10px;text-align:left">ID Transaksi</th>
+                    <th style="padding:7px 10px;text-align:left">Waktu UTC</th>
+                    <th style="padding:7px 10px;text-align:center">Arah</th>
+                    <th style="padding:7px 10px;text-align:right">Jumlah (IDR)</th>
+                    <th style="padding:7px 10px;text-align:left">Channel</th>
+                    <th style="padding:7px 10px;text-align:left">Tipe</th>
+                    <th style="padding:7px 10px;text-align:center">Prediksi</th>
+                    <th style="padding:7px 10px;text-align:center">Skor Risiko</th>
+                    <th style="padding:7px 10px;text-align:center">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="acctRelatedTxBody">
+                  <!-- dynamic rows -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer actions -->
+      <div class="acct-modal-footer">
+        <span style="font-size:11px;color:var(--text-muted)">Data diverifikasi dari database MariaDB <code>financial_crime</code></span>
+        <button type="button" class="btn secondary small" id="closeAccountModalFooterBtn">Tutup Panel</button>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/alert-queue.js"></script>
+{% endblock %}

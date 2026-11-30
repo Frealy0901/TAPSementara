@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}FCIP Indonesia — Enterprise Financial Crime Intelligence{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/global.css">
+  <link rel="stylesheet" href="/static/css/dataset-selector.css">
+  {% block extra_css %}{% endblock %}
+  <script>
+    (function() {
+      try {
+        var token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+        var user = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
+        if (token && user) {
+          document.documentElement.classList.add('fcip-auth-ready');
+        } else {
+          document.documentElement.classList.add('fcip-auth-guest');
+        }
+      } catch(e) {}
+    })();
+  </script>
+</head>
+<body>
+
+<div id="authShell" class="auth-shell" style="display:none">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-mark">FCIP</div>
+      <div class="brand-name">FINANCIAL CRIME<small>INTELLIGENCE PLATFORM</small></div>
+    </div>
+
+    <!-- LOGIN BOX -->
+    <div id="authLoginBox">
+      <div class="auth-header">
+        <h2>Portal Keamanan Finansial</h2>
+        <p>Akses terotorisasi untuk deteksi anomali fraud dan investigasi transaksi AML.</p>
+      </div>
+
+      <div id="authAlert" class="auth-alert error" style="display:none" role="alert"></div>
+
+      <form id="loginForm">
+        <div class="auth-field">
+          <label class="field-label" for="loginEmail">Email Institusi</label>
+          <input class="field" id="loginEmail" type="email" placeholder="nama@fcip.id" required autocomplete="email">
+        </div>
+
+        <div class="auth-field">
+          <div class="field-row-label">
+            <label class="field-label" for="loginPassword">Kata Sandi</label>
+            <button type="button" class="link-subtle" id="toForgotBtn">Lupa kata sandi?</button>
+          </div>
+          <div class="field-wrap">
+            <input class="field" id="loginPassword" type="password" placeholder="••••••••" required autocomplete="current-password">
+            <button type="button" class="eye-btn" id="toggleLoginPassword" aria-label="Lihat kata sandi">👁</button>
+          </div>
+        </div>
+
+        <div class="field-checkbox">
+          <label><input type="checkbox" id="rememberMe" class="check" checked> Ingat sesi saya di workstation ini</label>
+        </div>
+
+        <button type="submit" class="btn auth-submit" id="loginSubmitBtn">Masuk ke Sistem</button>
+
+        <div class="quick-demo-box">
+          <span class="quick-demo-label">Akses Cepat Demo Akun (Pilih Role):</span>
+          <div class="quick-pills">
+            <button type="button" class="quick-pill cyan" data-demo-role="admin">Admin</button>
+            <button type="button" class="quick-pill green" data-demo-role="analyst">Analyst</button>
+            <button type="button" class="quick-pill amber" data-demo-role="investigator">Investigator</button>
+            <button type="button" class="quick-pill blue" data-demo-role="supervisor">Supervisor</button>
+            <button type="button" class="quick-pill red" data-demo-role="auditor">Auditor</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="auth-footer">
+        Belum memiliki akun? <button type="button" class="link-btn" id="toRegisterBtn">Daftar Akun Baru</button>
+      </div>
+    </div>
+
+    <!-- REGISTER BOX -->
+    <div id="authRegisterBox" style="display:none">
+      <div class="auth-header">
+        <h2>Registrasi Akun Baru</h2>
+        <p>Pengajuan kredensial platform FCIP Fraud &amp; AML Intelligence.</p>
+      </div>
+
+      <div id="registerAlert" class="auth-alert error" style="display:none" role="alert"></div>
+
+      <div class="notice-box" style="margin-bottom:12px">
+        <strong>Pemberitahuan:</strong> Setiap pendaftaran baru berstatus <b>PENDING</b> dan memerlukan persetujuan Administrator sebelum akses aktif.
+      </div>
+
+      <form id="registerForm">
+        <div class="auth-field">
+          <label class="field-label" for="regFullName">Nama Lengkap</label>
+          <input class="field" id="regFullName" type="text" placeholder="e.g. Maya Putri" required>
+        </div>
+
+        <div class="auth-field">
+          <label class="field-label" for="regEmail">Email Institusi</label>
+          <input class="field" id="regEmail" type="email" placeholder="nama@fcip.id" required>
+        </div>
+
+        <div class="form-row">
+          <div class="auth-field">
+            <label class="field-label" for="regPassword">Kata Sandi</label>
+            <div class="field-wrap">
+              <input class="field" id="regPassword" type="password" placeholder="Min. 8 karakter" required minlength="8">
+              <button type="button" class="eye-btn" id="toggleRegPassword" aria-label="Lihat kata sandi">👁</button>
+            </div>
+          </div>
+          <div class="auth-field">
+            <label class="field-label" for="regConfirmPassword">Konfirmasi Sandi</label>
+            <input class="field" id="regConfirmPassword" type="password" placeholder="Ulangi sandi" required minlength="8">
+          </div>
+        </div>
+
+        <div class="auth-field">
+          <label class="field-label" for="regRole">Role yang Diajukan</label>
+          <select class="field-select" id="regRole" required>
+            <option value="analyst">AML Analyst (Data Operations &amp; AI Model)</option>
+            <option value="investigator">AML Investigator (Alerts &amp; Case Investigation)</option>
+            <option value="supervisor">Supervisor (Pengawasan Tim &amp; Approvals)</option>
+            <option value="auditor">Auditor (Compliance Audit &amp; Read-Only)</option>
+            <option value="admin">Administrator (Tata Kelola &amp; User Approval)</option>
+          </select>
+        </div>
+
+        <div class="field-checkbox">
+          <label><input type="checkbox" id="regTerms" class="check" required> Saya menyetujui kebijakan kepatuhan transaksi keuangan.</label>
+        </div>
+
+        <button type="submit" class="btn auth-submit" id="registerSubmitBtn">Daftar Akun</button>
+      </form>
+
+      <div class="auth-footer">
+        Sudah memiliki akun? <button type="button" class="link-btn" id="toLoginFromReg">Masuk ke Sistem</button>
+      </div>
+    </div>
+
+    <!-- FORGOT PASSWORD BOX -->
+    <div id="authForgotBox" style="display:none">
+      <div class="auth-header">
+        <h2>Pemulihan Kata Sandi</h2>
+        <p>Masukkan alamat email resmi Anda untuk menerima instruksi pemulihan.</p>
+      </div>
+
+      <div id="forgotAlert" class="auth-alert error" style="display:none" role="alert"></div>
+
+      <form id="forgotForm">
+        <div class="auth-field">
+          <label class="field-label" for="forgotEmail">Email Terdaftar</label>
+          <input class="field" id="forgotEmail" type="email" placeholder="nama@fcip.id" required>
+        </div>
+
+        <button type="submit" class="btn auth-submit" id="forgotSubmitBtn">Kirim Tautan Pemulihan</button>
+      </form>
+
+      <div class="auth-footer">
+        Kembali ke <button type="button" class="link-btn" id="toLoginFromForgot">Halaman Masuk</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- =====================================================================
+     2. MAIN APPLICATION SHELL (PROTECTED SPA VIEWS)
+     ===================================================================== -->
+
+<div class="app-shell" id="appShell">
+  <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
+    <div class="brand">
+      <div class="brand-mark">FCIP</div>
+      <div class="brand-name">FINANCIAL CRIME<small>INTELLIGENCE PLATFORM</small></div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">Workspace</div>
+      <a class="nav-item {% if active_page == 'dashboard' %}active{% endif %}" href="/dashboard" data-view="dashboard" data-roles="admin,analyst,investigator,supervisor,auditor">
+        <span class="nav-icon">◻</span>Dashboard
+      </a>
+      <a class="nav-item {% if active_page == 'alerts' %}active{% endif %}" href="/alerts" data-view="alerts" data-roles="admin,analyst,investigator,supervisor,auditor">
+        <span class="nav-icon">◎</span>Alert Queue<span class="nav-count" id="navAlertCount">24</span>
+      </a>
+      <a class="nav-item {% if active_page == 'alert-detail' %}active{% endif %}" href="/alerts/detail" data-view="alert-detail" data-roles="admin,analyst,investigator,supervisor,auditor">
+        <span class="nav-icon">⌕</span>Alert Detail
+      </a>
+      <a class="nav-item {% if active_page == 'cases' %}active{% endif %}" href="/cases" data-view="cases" data-roles="admin,investigator,supervisor,auditor">
+        <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
+      </a>
+      <!-- Rule Management hidden from UI navigation as per directive; internal audit endpoints preserved -->
+      <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,analyst,auditor">
+        <span class="nav-icon">⌘</span>Data Operations
+      </a>
+      <a class="nav-item {% if active_page == 'reporting' %}active{% endif %}" href="/reporting" data-view="reporting" data-roles="admin,investigator,supervisor,auditor">
+        <span class="nav-icon">▤</span>Reporting
+      </a>
+      <a class="nav-item {% if active_page == 'governance' %}active{% endif %}" href="/governance" data-view="governance" data-roles="admin,auditor">
+        <span class="nav-icon">◬</span>Governance<span class="nav-count" id="navPendingCount" style="display:none;background:var(--red-bg);color:var(--red)">0</span>
+      </a>
+    </div>
+
+    <div class="sidebar-spacer"></div>
+
+    <div class="environment">
+      <div class="env-label">Active Environment</div>
+      <div class="env-title" id="sidebarEnvTitle">NusantaraPay · LIVE</div>
+      <div class="env-live" id="sidebarAuthMode">Financial Intel Active</div>
+    </div>
+
+    <div class="profile">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="avatar" id="sidebarAvatar">AD</div>
+        <div>
+          <strong id="sidebarUserName">Administrator</strong>
+          <small id="sidebarUserRole" style="color:var(--accent)">Role: Admin</small>
+        </div>
+      </div>
+      <button type="button" class="btn ghost small" id="sidebarLogoutBtn" title="Keluar dari sesi" style="font-size:10px;padding:3px 8px;color:var(--red);border:1px solid var(--red-border);background:var(--red-bg)">Keluar</button>
+    </div>
+  </aside>
+
+  <div class="main-shell">
+    <header class="topbar">
+      <button class="icon-btn mobile-menu" id="mobileMenu" aria-label="Buka navigasi">☰</button>
+      <div class="top-title">
+        <strong id="topTitle">Financial Intelligence</strong>
+        <small id="topSubtitle">Dual Fraud &amp; AML Monitoring Workspace</small>
+      </div>
+
+      <div class="top-actions">
+        <!-- ROLE BADGE & QUICK SWITCH (PRESERVED FOR TEST SUITES) -->
+        <div style="display:none !important">
+          <span class="tag cyan" id="topRoleBadge">ROLE: ADMIN</span>
+          <select id="quickRoleSwitch" class="field-select">
+            <option value="admin">Admin</option>
+            <option value="analyst">AML Analyst</option>
+            <option value="investigator">AML Investigator</option>
+            <option value="supervisor">Supervisor</option>
+            <option value="auditor">Auditor (Read-Only)</option>
+          </select>
+        </div>
+
+        <label class="global-search" aria-label="Cari alert, kasus, atau subjek">
+          <span>⌕</span>
+          <input id="globalSearch" type="search" placeholder="Search accounts, entities...">
+        </label>
+        <button class="icon-btn" id="notificationButton" aria-label="Notifikasi">
+          <span>◎</span><span class="notify-dot"></span>
+        </button>
+        <button class="btn secondary small" id="topLogoutBtn" type="button" title="Keluar dari sesi" style="font-size:11px;padding:6px 14px;border:1px solid var(--border);color:var(--text-secondary);border-radius:var(--r-sm);cursor:pointer">Keluar</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="auditorBanner" class="demo-note" style="display:none;background:var(--amber-bg);border-color:var(--amber-border)">
+        <strong style="color:var(--amber)">Mode Pemeriksaan Auditor (Read-Only):</strong> Anda masuk dengan hak akses Auditor Independen. Seluruh tindakan perubahan data, eskalasi, penugasan, dan upload dinonaktifkan untuk menjaga integritas pengawasan.
+      </div>
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<!-- MODAL POPUP -->
+<div class="modal-backdrop" id="modalBackdrop" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <form class="modal" id="modalForm">
+    <h2 id="modalTitle">Create record</h2>
+    <p id="modalDescription">Tambahkan record contoh ke workspace lokal.</p>
+    <div id="modalFields" class="modal-fields"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn secondary" id="cancelModal">Cancel</button>
+      <button type="submit" class="btn" id="confirmModal">Create</button>
+    </div>
+  </form>
+</div>
+
+<script src="/static/js/api.js"></script>
+<script src="/static/js/global.js"></script>
+<script src="/static/js/dataset-context.js"></script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

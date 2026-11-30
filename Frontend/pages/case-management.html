@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}FCIP Indonesia · Case Management{% endblock %}
+{% block page_title %}Case Management Workspace{% endblock %}
+{% block page_subtitle %}Investigate, track, and resolve escalated financial crime cases.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="/static/css/case-management.css">{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-cases" data-title="Case Management" data-subtitle="Manage investigations, prioritize risk, and track cases through resolution.">
+  <div class="page-heading">
+    <div>
+      <span class="editorial-eyebrow">INVESTIGATION WORKSPACE</span>
+      <h1 class="page-title">Case <em>Management</em></h1>
+      <p class="page-subtitle">Track investigative cases, evidence dossiers, regulatory SLA timers, and enforcement dispositions.</p>
+    </div>
+    <div class="button-row">
+      <button class="btn secondary" id="exportCasesBtn">Export CSV</button>
+      <button class="btn" id="createCaseBtn">Create Case</button>
+    </div>
+  </div>
+
+  <div class="case-stats">
+    <article class="stat-card">
+      <div class="stat-top">ACTIVE CASES<span class="stat-symbol">CASES</span></div>
+      <div class="stat-value" id="caseStatActive">—</div>
+      <div class="stat-foot" id="caseStatActiveFoot">Under investigation</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-top">HIGH / CRITICAL RISK<span class="stat-symbol" style="color:var(--amber)">ELEVATED</span></div>
+      <div class="stat-value" id="caseStatHighRisk">—</div>
+      <div class="stat-foot">Escalation priority</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-top">SLA AT RISK<span class="stat-symbol" style="color:var(--red)">SLA</span></div>
+      <div class="stat-value" id="caseStatSlaRisk" style="color:var(--red)">—</div>
+      <div class="stat-foot">Impending regulatory deadline</div>
+    </article>
+    <article class="stat-card">
+      <div class="stat-top">TOTAL ACTIVE EXPOSURE<span class="stat-symbol">IDR</span></div>
+      <div class="stat-value" id="caseStatExposure" style="font-size:22px">—</div>
+      <div class="stat-foot">Aggregated risk portfolio</div>
+    </article>
+  </div>
+
+  <section class="panel filter-panel">
+    <div class="filter-grid">
+      <input class="field" id="caseSearch" type="search" placeholder="Search case ID, subject, or account...">
+      <select class="field-select" id="caseRiskFilter">
+        <option value="">Risk: All levels</option>
+        <option>CRITICAL</option>
+        <option>HIGH</option>
+        <option>MEDIUM</option>
+        <option>LOW</option>
+      </select>
+      <select class="field-select" id="caseStatusFilter">
+        <option value="">Status: All</option>
+        <option>OPEN</option>
+        <option>IN PROGRESS</option>
+        <option>PENDING REVIEW</option>
+        <option>ESCALATED</option>
+        <option>CLOSED</option>
+      </select>
+      <select class="field-select" id="caseAssigneeFilter">
+        <option value="">Assignee: Anyone</option>
+        <option>Andi Saputra</option>
+        <option>Dina Permata</option>
+        <option>Rizky Pratama</option>
+        <option>Maya Putri</option>
+        <option>Unassigned</option>
+      </select>
+      <select class="field-select" id="caseDateFilter">
+        <option value="">Created: All time</option>
+        <option>Last 7 days</option>
+        <option>Last 30 days</option>
+      </select>
+    </div>
+    <div class="filter-footer">
+      <span class="muted" id="caseCountText" style="font-size:11px">Showing cases</span>
+      <div class="bulk-actions">
+        <button class="btn secondary small" id="assignCasesBtn">Assign Selected</button>
+        <button class="btn warn small" id="escalateCasesBtn">Escalate</button>
+        <button class="btn ghost small" id="changeCaseStatusBtn">Change Status</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel table-panel">
+    <div class="table-toolbar">
+      <strong>Investigation Case Register</strong>
+      <span class="tag gray" id="caseRegisterSource">MariaDB investigations</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="checkbox-cell"><input type="checkbox" class="check" id="selectAllCases" aria-label="Pilih semua kasus"></th>
+            <th>Case ID</th>
+            <th>Alert ID</th>
+            <th>Account / Subject</th>
+            <th>Type</th>
+            <th>Risk Score</th>
+            <th>Risk Level</th>
+            <th>Status</th>
+            <th>Assignee</th>
+            <th>Updated / SLA</th>
+            <th>Disposition</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="caseTableBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <span id="casePaginationText">Showing cases</span>
+      <div class="page-nums" id="casePageNums">
+        <button class="case-page-btn active" data-page="1">1</button>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- CASE DETAIL / STATUS UPDATE MODAL -->
+<div class="modal-backdrop" id="caseEditBackdrop" style="display:none">
+  <div class="case-modal-container">
+    <div class="case-modal-header">
+      <div>
+        <h2 id="editCaseTitle">Perbarui Kasus Investigasi</h2>
+        <small class="muted" style="font-size:11px" id="editCaseSubtitle">Pembaruan status dan disposisi disimpan langsung ke database MariaDB.</small>
+      </div>
+      <button type="button" class="icon-btn" id="closeCaseModalBtn" style="font-size:16px;color:var(--text-muted);cursor:pointer;background:none;border:none">✕</button>
+    </div>
+    <form id="editCaseForm" class="case-modal-form">
+      <input type="hidden" id="editCaseId">
+      <div class="grid stats-grid" style="grid-template-columns:1fr 1fr;gap:12px">
+        <div>
+          <label class="field-label" for="editCaseStatus">Status Penanganan</label>
+          <select class="field-select" id="editCaseStatus" style="width:100%">
+            <option value="OPEN">OPEN (Baru)</option>
+            <option value="IN PROGRESS">IN PROGRESS (Sedang Diinvestigasi)</option>
+            <option value="PENDING REVIEW">PENDING REVIEW (Menunggu Peninjauan)</option>
+            <option value="ESCALATED">ESCALATED (Eskalasi ke Supervisor)</option>
+            <option value="CLOSED">CLOSED (Selesai/Ditutup)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="editCaseAssignee">Penyelidik Ditugaskan</label>
+          <select class="field-select" id="editCaseAssignee" style="width:100%">
+            <option value="Andi Saputra">Andi Saputra (Lead AML)</option>
+            <option value="Dina Permata">Dina Permata (Senior Investigator)</option>
+            <option value="Rizky Pratama">Rizky Pratama (Fraud Analyst)</option>
+            <option value="Maya Putri">Maya Putri (Compliance Officer)</option>
+            <option value="Taufik Hidayat">Taufik Hidayat (Investigator)</option>
+            <option value="Unassigned">Unassigned (Belum Ditugaskan)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="editCaseDisposition">Keputusan / Disposisi Kasus</label>
+        <select class="field-select" id="editCaseDisposition" style="width:100%">
+          <option value="Pending Investigation">Pending Investigation</option>
+          <option value="Under Review">Under Review</option>
+          <option value="SAR/STR Filed">SAR/STR Filed (Dilaporkan ke PPATK)</option>
+          <option value="Confirmed Crime">Confirmed Crime (Kejahatan Finansial Terkonfirmasi)</option>
+          <option value="False Positive">False Positive (Aktivitas Wajar / Ditolak)</option>
+          <option value="No Action">No Action (Tidak Diperlukan Tindakan Lanjut)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="editCaseNotes">Catatan Investigasi &amp; Keterangan Kasus</label>
+        <textarea class="field" id="editCaseNotes" rows="4" placeholder="Tuliskan temuan analisis bukti transaksi, profil nasabah, atau rujukan aturan..." style="width:100%;resize:vertical"></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px">
+        <button type="button" class="btn secondary" id="cancelCaseModalBtn">Batal</button>
+        <button type="submit" class="btn" id="saveCaseModalBtn">Simpan ke MariaDB</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/case-management.js"></script>
+{% endblock %}
