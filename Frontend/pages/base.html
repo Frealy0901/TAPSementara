@@ -6,7 +6,7 @@
   <title>{% block title %}FCIP Indonesia — Enterprise Financial Crime Intelligence{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/global.css">
   <link rel="stylesheet" href="/static/css/dataset-selector.css">
   {% block extra_css %}{% endblock %}
@@ -185,13 +185,13 @@
         <span class="nav-icon">◻</span>Dashboard
       </a>
       <a class="nav-item {% if active_page == 'alerts' %}active{% endif %}" href="/alerts" data-view="alerts" data-roles="admin,analyst,investigator,supervisor,auditor">
-        <span class="nav-icon">◎</span>Alert Queue<span class="nav-count" id="navAlertCount">24</span>
+        <span class="nav-icon">◎</span>Alert Queue<span class="nav-count" id="navAlertCount">—</span>
       </a>
       <a class="nav-item {% if active_page == 'alert-detail' %}active{% endif %}" href="/alerts/detail" data-view="alert-detail" data-roles="admin,analyst,investigator,supervisor,auditor">
         <span class="nav-icon">⌕</span>Alert Detail
       </a>
       <a class="nav-item {% if active_page == 'cases' %}active{% endif %}" href="/cases" data-view="cases" data-roles="admin,investigator,supervisor,auditor">
-        <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
+        <span class="nav-icon">◫</span>Case Management<span class="nav-count" id="navCaseCount">—</span>
       </a>
       <!-- Rule Management hidden from UI navigation as per directive; internal audit endpoints preserved -->
       <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,analyst,auditor">

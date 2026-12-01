@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}FCIP Indonesia · Comprehensive Reporting{% endblock %}
 {% block page_title %}Platform Intelligence Reporting{% endblock %}
-{% block page_subtitle %}Comprehensive executive summaries, fraud insights, AML compliance, and investigation reports.{% endblock %}
+{% block page_subtitle %}Executive summaries, fraud insights, AML monitoring, and investigation reports.{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="/static/css/reporting.css">{% endblock %}
 
 {% block content %}
-<section class="view active" id="view-reporting" data-title="Comprehensive Intelligence Reporting" data-subtitle="Laporan eksekutif, analitik fraud, kepatuhan AML, dan resolusi kasus dari database MariaDB.">
+<section class="view active" id="view-reporting" data-title="Comprehensive Intelligence Reporting" data-subtitle="Laporan eksekutif, analitik fraud, pemantauan AML, dan resolusi kasus dari database MariaDB.">
   <div class="page-heading">
     <div>
       <span class="editorial-eyebrow">INTELLIGENCE &amp; COMPLIANCE AUDITING</span>
       <h1 class="page-title">Platform Intelligence <em>Reporting</em></h1>
-      <p class="page-subtitle">Executive summary reports, fraud intelligence diagnostics, AML regulatory compliance metrics, and audit records.</p>
+      <p class="page-subtitle">Executive summaries, fraud intelligence, AML monitoring metrics, and investigation records.</p>
     </div>
     <div class="button-row">
       <button class="btn secondary" id="exportReportsBtn">Export CSV Report</button>
@@ -23,7 +23,7 @@
     <div class="panel-head">
       <div>
         <h2>Report Scope &amp; Parameters</h2>
-        <p class="muted" style="font-size:11px">Filter parameter scope before generating analytical exports.</p>
+        <p class="muted" style="font-size:11px">Terapkan cakupan yang sama untuk metrik dan ekspor CSV.</p>
       </div>
       <span class="tag cyan">MariaDB Query</span>
     </div>
@@ -60,6 +60,7 @@
         <button type="button" class="btn" id="applyReportFilterBtn" style="height:36px;padding:0 18px">Apply Scope</button>
       </div>
     </div>
+    <p class="muted" id="reportScopeStatus" aria-live="polite" style="font-size:11px;margin:12px 0 0">Memuat cakupan laporan…</p>
   </section>
 
   <!-- BAGIAN A: EXECUTIVE SUMMARY -->
@@ -67,7 +68,7 @@
     <div class="panel-head">
       <div>
         <h2>Executive Portfolio Summary</h2>
-        <p class="muted" style="font-size:11px">System detection efficacy, alert density, and portfolio risk exposure.</p>
+        <p class="muted" style="font-size:11px">Jumlah transaksi, alert, eksposur, dan investigasi pada cakupan terpilih.</p>
       </div>
       <span class="tag cyan">Executive Summary</span>
     </div>
@@ -94,7 +95,7 @@
       </div>
     </div>
     <div class="notice-box" style="margin:0">
-      <strong>Intelligence Audit Assessment:</strong> System maintains active surveillance across transaction datasets with an operational SLA compliance rate of <strong>94.8%</strong>. Detection engines operate asynchronously between unsupervised Fraud Isolation Forest and supervised AML Random Forest.
+      <strong>Catatan metrik:</strong> SLA compliance ditampilkan sebagai <strong id="execSlaCompliance">N/A</strong> karena skema saat ini tidak menyimpan tenggat dan waktu penyelesaian yang dapat diverifikasi. Semua angka mengikuti cakupan laporan terpilih.
     </div>
   </section>
 
@@ -104,7 +105,7 @@
     <section class="panel">
       <div class="panel-head">
         <div>
-          <h2 style="color:#f87171">Bagian B: Fraud Report</h2>
+          <h2 style="color:var(--red)">Bagian B: Fraud Report</h2>
           <p>Rincian alert penipuan, distribusi tipe anomali, dan top akun berisiko fraud.</p>
         </div>
         <span class="tag red">Fraud Intel</span>
@@ -116,8 +117,8 @@
           <strong id="fraudReportTotal" style="font-size:18px;color:var(--red)">—</strong>
         </div>
         <div class="stat-card" style="padding:10px">
-          <small class="stat-top">STATUS PENANGANAN</small>
-          <strong style="font-size:18px;color:var(--green)">100% Monitored</strong>
+          <small class="stat-top">OPEN FRAUD ALERTS</small>
+          <strong id="fraudReportOpen" style="font-size:18px;color:var(--amber)">—</strong>
         </div>
       </div>
 
@@ -152,10 +153,10 @@
     <section class="panel">
       <div class="panel-head">
         <div>
-          <h2 style="color:#38bdf8">Bagian C: AML Report</h2>
-          <p>Klasifikasi risiko AML, indikator structuring/smurfing, dan kesiapan pelaporan STR.</p>
+          <h2 style="color:var(--accent)">Bagian C: AML Report</h2>
+          <p>Klasifikasi risiko, pola yang tercatat, dan kasus dengan disposisi STR/SAR.</p>
         </div>
-        <span class="tag green">AML Compliance</span>
+        <span class="tag green">AML Monitoring</span>
       </div>
 
       <div class="grid stats-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom:12px; gap:8px">
@@ -164,8 +165,8 @@
           <strong id="amlReportTotal" style="font-size:18px;color:var(--cyan)">—</strong>
         </div>
         <div class="stat-card" style="padding:10px">
-          <small class="stat-top">KESIAPAN PELAPORAN STR / SAR</small>
-          <strong id="amlReportStrReady" style="font-size:18px;color:var(--amber)">— Kasus Siap</strong>
+          <small class="stat-top">KASUS DENGAN DISPOSISI STR / SAR</small>
+          <strong id="amlReportStrReady" style="font-size:18px;color:var(--amber)">— Kasus</strong>
         </div>
       </div>
 
@@ -178,19 +179,8 @@
 
       <div>
         <strong style="font-size:11px;color:var(--muted);display:block;margin-bottom:8px">Indikator Pola Transaksi Mencurigakan (Typology):</strong>
-        <div class="sla-list">
-          <div class="sla-item">
-            <div class="sla-label"><span>Structuring / Smurfing (Pecah Nominal)</span><strong style="color:var(--red)">Terdeteksi Aktif</strong></div>
-            <div class="meter"><span style="width:82%;background:var(--red)"></span></div>
-          </div>
-          <div class="sla-item">
-            <div class="sla-label"><span>Mule Account Transfer Rapid Dispersion</span><strong style="color:var(--amber)">Terkonfirmasi</strong></div>
-            <div class="meter amber"><span style="width:68%;background:var(--amber)"></span></div>
-          </div>
-          <div class="sla-item">
-            <div class="sla-label"><span>High-Frequency Cross-Border Cashout</span><strong style="color:var(--cyan)">Dalam Pemantauan</strong></div>
-            <div class="meter"><span style="width:45%;background:var(--cyan)"></span></div>
-          </div>
+        <div class="sla-list" id="amlTypologiesReportList">
+          <p class="muted" style="font-size:11px">Memuat typology AML…</p>
         </div>
       </div>
     </section>
@@ -201,14 +191,14 @@
     <div class="panel-head">
       <div>
         <h2>Bagian D: Investigation &amp; Case Resolution Report</h2>
-        <p>Status penyelesaian kasus, rata-rata waktu penanganan (SLA compliance), dan disposisi akhir kasus.</p>
+        <p>Status penyelesaian dan disposisi kasus; SLA hanya tersedia jika data tenggat dapat diverifikasi.</p>
       </div>
       <span class="tag gray">Investigasi &amp; Penegakan</span>
     </div>
     <div class="grid stats-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom:14px">
       <div class="stat-card">
         <small class="stat-top">TOTAL KASUS TERCATAT</small>
-        <strong id="invReportTotalCases" style="font-size:18px;color:#f8fafc">—</strong>
+        <strong id="invReportTotalCases" style="font-size:18px;color:var(--text)">—</strong>
         <div class="stat-foot">Tabel investigations MariaDB</div>
       </div>
       <div class="stat-card">
@@ -223,8 +213,8 @@
       </div>
       <div class="stat-card">
         <small class="stat-top">SLA COMPLIANCE RATE</small>
-        <strong id="invReportSlaRate" style="font-size:18px;color:var(--green)">94.8%</strong>
-        <div class="stat-foot">Penyelesaian sesuai batas waktu</div>
+        <strong id="invReportSlaRate" style="font-size:18px;color:var(--muted)">N/A</strong>
+        <div class="stat-foot">Tidak tersedia pada skema saat ini</div>
       </div>
     </div>
   </section>

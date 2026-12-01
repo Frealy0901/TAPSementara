@@ -10,8 +10,6 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
-import subprocess
-import sys
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
@@ -34,7 +32,6 @@ from backend.config.paths import (
     CUSTOMER_FILE,
     DEVICE_FILE,
     MERCHANT_FILE,
-    PROJECT_ROOT,
 )
 from backend.services.ml_service import get_model, get_models, load_scored
 from backend.utils.db import get_db_cursor
@@ -102,6 +99,24 @@ def write_registry(rows: List[Dict[str, Any]]) -> None:
     REGISTRY_PATH.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def persist_scored_upload(new_scored: pd.DataFrame) -> None:
+    """Prepend newly scored rows to the dashboard's scored-transaction dataset."""
+    try:
+        existing_df = load_scored()
+    except FileNotFoundError:
+        existing_df = pd.DataFrame()
+    if "is_latest" in existing_df.columns:
+        existing_df["is_latest"] = False
+    if existing_df.empty:
+        combined = new_scored.copy()
+    else:
+        combined = pd.concat([new_scored, existing_df], ignore_index=True)
+    combined = combined.drop_duplicates(subset=["transaction_id"], keep="first")
+    SCORED_PATH.parent.mkdir(parents=True, exist_ok=True)
+    combined.to_csv(SCORED_PATH, index=False)
+    load_scored(force_reload=True)
+
+
 def update_dataset_registry(dataset_id: str, **updates: Any) -> None:
     """Update fields for a specific dataset ID in the registry."""
     registry = read_registry()
@@ -116,6 +131,7 @@ def score_and_integrate_dataset(
     upload_df: pd.DataFrame,
     dataset_id: Optional[str] = None,
     dataset_name: Optional[str] = None,
+    persist: bool = True,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Processes features, predicts risk with Random Forest, and prepends to the scored dataset."""
     model, load_error, aml_model, _ = get_models()
@@ -169,13 +185,18 @@ def score_and_integrate_dataset(
     else:
         upload["amount_idr"] = 0.0
 
-    upload["fx_rate_reference"] = pd.to_numeric(upload.get("fx_rate_reference", 1.0), errors="coerce").fillna(1.0)
+    fx_rate = upload["fx_rate_reference"] if "fx_rate_reference" in upload.columns else pd.Series(1.0, index=upload.index)
+    upload["fx_rate_reference"] = pd.to_numeric(fx_rate, errors="coerce").fillna(1.0)
     upload["hour"] = upload["_tx_time"].dt.hour.fillna(12).astype(int)
     upload["day_of_week"] = upload["_tx_time"].dt.dayofweek.fillna(0).astype(int)
     upload["log_amount_idr"] = np.log1p(upload["amount_idr"].clip(lower=0))
 
     already_has_features = all(f in upload.columns for f in FEATURES)
-    if already_has_features:
+    if aml_model is not None:
+        # AML inference uses transaction-level fields and does not depend on
+        # the optional reference tables used by the legacy FCIP model.
+        feat_df = None
+    elif already_has_features:
         feat_df = upload.copy()
     else:
         ref = get_ref_data()
@@ -250,16 +271,20 @@ def score_and_integrate_dataset(
 
         feat_df = tx
 
-    for col in NUMERIC:
-        feat_df[col] = pd.to_numeric(feat_df.get(col), errors="coerce")
-    for col in CATEGORICAL:
-        if col in feat_df.columns:
-            feat_df[col] = feat_df[col].where(feat_df[col].notna(), np.nan)
-        else:
-            feat_df[col] = np.nan
+    if feat_df is not None:
+        for col in NUMERIC:
+            feat_df[col] = pd.to_numeric(feat_df.get(col), errors="coerce")
+        for col in CATEGORICAL:
+            if col in feat_df.columns:
+                feat_df[col] = feat_df[col].where(feat_df[col].notna(), np.nan)
+            else:
+                feat_df[col] = np.nan
 
     if aml_model is not None:
         aml_X = prepare_aml_features(upload)
+        model_features = getattr(aml_model, "feature_names_in_", None)
+        if model_features is not None:
+            aml_X = aml_X.reindex(columns=model_features)
         aml_classes = list(aml_model.classes_)
         aml_susp_idx = aml_classes.index(1) if 1 in aml_classes else aml_classes.index(np.int64(1))
         probabilities = aml_model.predict_proba(aml_X)[:, aml_susp_idx]
@@ -268,11 +293,18 @@ def score_and_integrate_dataset(
         suspicious_idx = classes.index(1) if 1 in classes else classes.index(np.int64(1))
         probabilities = model.predict_proba(feat_df[FEATURES])[:, suspicious_idx]
 
-    direction_val = upload.get("direction", "OUT").fillna("OUT").astype(str)
-    tx_type_val = upload.get("transaction_type", "TRANSFER").fillna("TRANSFER").astype(str)
-    channel_val = upload.get("channel", "MOBILE_APP").fillna("MOBILE_APP").astype(str)
-    source_label_val = upload.get("scenario_label", upload.get("source_label", "NEW_UPLOAD")).fillna("NEW_UPLOAD").astype(str)
-    pattern_val = upload.get("synthetic_pattern", "BATCH_UPLOAD").fillna("BATCH_UPLOAD").astype(str)
+    def text_column(column: str, default: str) -> pd.Series:
+        values = upload[column] if column in upload.columns else pd.Series(default, index=upload.index)
+        return values.fillna(default).astype(str)
+
+    direction_val = text_column("direction", "OUT")
+    tx_type_val = text_column("transaction_type", "TRANSFER")
+    channel_val = text_column("channel", "MOBILE_APP")
+    source_label_val = text_column(
+        "scenario_label" if "scenario_label" in upload.columns else "source_label",
+        "NEW_UPLOAD",
+    )
+    pattern_val = text_column("synthetic_pattern", "BATCH_UPLOAD")
 
     cur_time_iso = datetime.now(timezone.utc).isoformat()
     new_scored = pd.DataFrame({
@@ -300,17 +332,8 @@ def score_and_integrate_dataset(
         "uploaded_at": cur_time_iso,
     })
 
-    # Prepend new rows so they immediately appear at top of stream
-    try:
-        existing_df = load_scored()
-        if "is_latest" in existing_df.columns:
-            existing_df["is_latest"] = False
-        combined = pd.concat([new_scored, existing_df], ignore_index=True)
-        combined = combined.drop_duplicates(subset=["transaction_id"], keep="first")
-        combined.to_csv(SCORED_PATH, index=False)
-        load_scored(force_reload=True)
-    except Exception as exc:
-        print(f"Warning: Failed to persist to {SCORED_PATH}: {exc}")
+    if persist:
+        persist_scored_upload(new_scored)
 
     susp_mask = new_scored["prediction"] == "SUSPICIOUS"
     stats = {
@@ -326,32 +349,38 @@ def score_and_integrate_dataset(
 
 
 def process_staged_dataset(dataset_id: str) -> Dict[str, Any]:
-    """Execute processor script in separate process if available."""
-    processor_path = PROJECT_ROOT / "fcip_upload_processor.py"
-    if not processor_path.exists():
-        processor_path = PROJECT_ROOT / "scripts" / "fcip_upload_processor.py"
-    if not processor_path.exists():
-        return {"ok": False, "error": "Processor script tidak ditemukan"}
-
+    """Retry AML scoring for a previously staged single-file upload."""
     try:
-        completed = subprocess.run(
-            [sys.executable, str(processor_path), dataset_id, "--commit"],
-            cwd=str(PROJECT_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=900,
-            check=False,
+        entry = next((item for item in read_registry() if item.get("dataset_id") == dataset_id), None)
+        if entry is None:
+            return {"ok": False, "error": "Dataset tidak ditemukan di riwayat upload."}
+
+        filename = entry.get("filename")
+        if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+            return {"ok": False, "error": "File staging dataset tidak valid."}
+
+        staged_path = STAGING_DIR / filename
+        if not staged_path.is_file():
+            return {"ok": False, "error": "File staging dataset tidak ditemukan."}
+
+        if staged_path.suffix.lower() == ".csv":
+            frame = pd.read_csv(staged_path, low_memory=False)
+        elif staged_path.suffix.lower() in {".xlsx", ".xls"}:
+            frame = pd.read_excel(staged_path, engine="openpyxl")
+        else:
+            return {"ok": False, "error": "Format file staging tidak didukung."}
+
+        _, stats = score_and_integrate_dataset(
+            frame,
+            dataset_id=dataset_id,
+            dataset_name=str(entry.get("dataset_name") or "Batch Upload Terkini"),
         )
         return {
-            "ok": completed.returncode == 0,
-            "return_code": completed.returncode,
-            "output": (completed.stdout or "").strip()[-12000:],
-            "error": (completed.stderr or "").strip()[-6000:] if completed.returncode != 0 else None,
+            "ok": True,
+            "scoring_stats": stats,
         }
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "Pemrosesan melebihi batas 15 menit."}
     except Exception as exc:
-        return {"ok": False, "error": f"Gagal menjalankan processor: {type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": f"Gagal memproses dataset staging: {type(exc).__name__}: {exc}"}
 
 
 def generate_dummy_batch() -> List[Dict[str, Any]]:

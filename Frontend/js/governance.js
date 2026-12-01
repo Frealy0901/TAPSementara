@@ -134,11 +134,11 @@ function renderAuditLogs() {
   }
 
   tbody.innerHTML = govAuditLogs.slice(0, 50).map(l => `
-    <tr style="border-bottom:1px solid #1e293b">
+    <tr style="border-bottom:1px solid var(--border-subtle)">
       <td class="nowrap" style="color:var(--muted);font-size:10px">${escapeHtml(l.event_time || l.created_at || '—')}</td>
       <td><strong style="color:var(--cyan)">${escapeHtml(l.actor || 'System')}</strong></td>
       <td><strong>${escapeHtml(l.event_type || l.action || '—')}</strong></td>
-      <td><span style="font-family:monospace;font-size:10px;color:#f8fafc">${escapeHtml(l.target || '—')}</span></td>
+      <td><span style="font-family:monospace;font-size:10px;color:var(--text)">${escapeHtml(l.target || '—')}</span></td>
       <td><span class="status ${String(l.result || '').toLowerCase() === 'success' ? 'closed' : 'escalated'}">${escapeHtml(l.result || 'Success')}</span></td>
     </tr>
   `).join('');

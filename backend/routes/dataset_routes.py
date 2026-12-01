@@ -21,12 +21,68 @@ from backend.services.dataset_service import (
     generate_dummy_batch,
     process_staged_dataset,
     read_registry,
+    persist_scored_upload,
     score_and_integrate_dataset,
     update_dataset_registry,
     write_registry,
 )
 
 dataset_bp = Blueprint("dataset_bp", __name__)
+
+
+def _read_upload_frames(uploads, type_overrides=None):
+    """Read and classify each uploaded dataset without writing or scoring it."""
+    from backend.fraud.processor import identify_dataset_type, validate_single_frame
+
+    type_overrides = type_overrides or {}
+    frames = {}
+    files = []
+    if not uploads:
+        return None, None, "Pilih minimal satu file dataset.", 400
+    if len(uploads) > 5:
+        return None, None, "Maksimal lima file dataset dapat diunggah sekaligus.", 400
+
+    for upload in uploads:
+        if not upload.filename:
+            return None, None, "Nama file tidak ditemukan.", 400
+        suffix = Path(upload.filename).suffix.lower()
+        if suffix not in {".csv", ".xlsx", ".xls"}:
+            return None, None, f"Format file '{upload.filename}' harus CSV atau Excel.", 400
+
+        raw = upload.read(MAX_UPLOAD_BYTES + 1)
+        if not raw:
+            return None, None, f"File '{upload.filename}' kosong.", 400
+        if len(raw) > MAX_UPLOAD_BYTES:
+            return None, None, f"Ukuran file '{upload.filename}' melebihi batas 50 MB.", 413
+        try:
+            frame = (
+                pd.read_csv(BytesIO(raw), low_memory=False)
+                if suffix == ".csv"
+                else pd.read_excel(BytesIO(raw), engine="openpyxl")
+            )
+        except Exception as exc:
+            return None, None, f"File '{upload.filename}' tidak dapat dibaca: {exc}", 400
+
+        frame.columns = [str(column).strip().lower() for column in frame.columns]
+        if len(set(frame.columns)) != len(frame.columns):
+            return None, None, f"File '{upload.filename}' memiliki nama kolom duplikat.", 400
+        dataset_type = str(type_overrides.get(upload.filename) or identify_dataset_type(list(frame.columns)).lower()).lower()
+        if dataset_type not in {"account", "customer", "device", "merchant", "transaction"}:
+            return None, None, f"Jenis dataset '{upload.filename}' tidak dapat dikenali dari kolomnya.", 400
+        if dataset_type in frames:
+            return None, None, f"Lebih dari satu file jenis '{dataset_type}' dipilih.", 400
+
+        validation = validate_single_frame(frame, dataset_type)
+        frames[dataset_type] = frame
+        files.append({
+            "filename": upload.filename,
+            "raw": raw,
+            "dataset_type": dataset_type,
+            "row_count": int(len(frame)),
+            "validation": validation,
+        })
+
+    return frames, files, None, 200
 
 
 @dataset_bp.get("/api/datasets")
@@ -66,9 +122,9 @@ def recent_datasets():
             "is_new": False,
         }
         all_datasets.append(item)
-        if d_type == "FRAUD":
+        if d_type in {"FRAUD", "DUAL"}:
             fraud_datasets.append(item)
-        else:
+        if d_type in {"AML", "DUAL"}:
             aml_datasets.append(item)
 
     if fraud_datasets:
@@ -86,6 +142,86 @@ def recent_datasets():
     })
 
 
+@dataset_bp.get("/api/datasets/history")
+def dataset_history():
+    """Returns uploaded dataset registry entries in the shape used by the history table."""
+    batches = []
+    for entry in read_registry():
+        batch_id = str(entry.get("dataset_id") or entry.get("upload_id") or "")
+        if not batch_id:
+            continue
+
+        dataset_name = str(entry.get("dataset_name") or entry.get("filename") or batch_id)
+        upload_type = str(
+            entry.get("dataset_type")
+            or entry.get("type")
+            or entry.get("category")
+            or ("FRAUD" if "FRAUD" in dataset_name.upper() else "AML")
+        ).upper()
+        processing_status = str(entry.get("processing_status") or "COMPLETED").upper()
+        if processing_status in {"PROCESSED", "SUCCESS"}:
+            processing_status = "COMPLETED"
+
+        fraud_status = str(entry.get("fraud_status") or processing_status).upper()
+        aml_status = str(entry.get("aml_status") or processing_status).upper()
+        if fraud_status in {"PROCESSED", "SUCCESS"}:
+            fraud_status = "COMPLETED"
+        if aml_status in {"PROCESSED", "SUCCESS"}:
+            aml_status = "COMPLETED"
+
+        batches.append({
+            "batch_id": batch_id,
+            "dataset_name": dataset_name,
+            "raw_upload_type": upload_type,
+            "upload_date": entry.get("uploaded_at") or entry.get("created_at"),
+            "total_files": int(entry.get("total_files") or 1),
+            "total_transactions": int(entry.get("rows") or entry.get("total_rows") or 0),
+            "fraud_status": fraud_status if upload_type in {"FRAUD", "DUAL"} else "N/A",
+            "aml_status": aml_status if upload_type in {"AML", "DUAL"} else "N/A",
+            "overall_status": processing_status,
+            "user_id": entry.get("user_id") or entry.get("source") or "Admin",
+        })
+
+    return jsonify({"ok": True, "batches": batches})
+
+
+@dataset_bp.post("/api/datasets/detect")
+def detect_datasets():
+    """Detects transaction and reference datasets before dual AML/Fraud scoring."""
+    frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
+    if error:
+        return jsonify({"ok": False, "error": error}), status
+
+    transaction_validation = frames.get("transaction")
+    invalid_files = [
+        f"{item['filename']}: {'; '.join(item['validation']['errors'])}"
+        for item in files
+        if not item["validation"]["ok"]
+    ]
+    can_execute = transaction_validation is not None and not invalid_files
+    if transaction_validation is None:
+        reason = "Sertakan dataset transaksi untuk menjalankan deteksi AML dan Fraud."
+    elif invalid_files:
+        reason = "Perbaiki data: " + " | ".join(invalid_files)
+    else:
+        reason = None
+
+    return jsonify({
+        "ok": True,
+        "detected_files": [{
+            "file_name": item["filename"],
+            "detected_type": item["dataset_type"],
+            "is_valid": item["validation"]["ok"],
+            "missing_columns": item["validation"]["errors"],
+            "row_count": item["row_count"],
+        } for item in files],
+        "pipeline_mode": "DUAL" if can_execute else "INCOMPLETE",
+        "can_execute": can_execute,
+        "validation_reason": reason,
+        "relational_summary": {"overall_valid": can_execute},
+    })
+
+
 @dataset_bp.post("/api/datasets/process")
 def process_dataset_endpoint():
     """Triggers backend processor for a staged dataset."""
@@ -97,8 +233,9 @@ def process_dataset_endpoint():
     entry = next((x for x in read_registry() if x.get("dataset_id") == dataset_id), None)
     if not entry:
         return jsonify({"ok": False, "error": "Dataset tidak ditemukan."}), 404
-    if entry.get("processing_status") == "PROCESSED":
-        return jsonify({"ok": False, "error": "Dataset ini sudah diproses. Tidak dijalankan ulang untuk mencegah duplikasi."}), 409
+    processing_status = str(entry.get("processing_status") or "").upper()
+    if processing_status in {"PROCESSING", "PROCESSED", "SUCCESS", "COMPLETED"}:
+        return jsonify({"ok": False, "error": "Dataset ini sedang atau sudah diproses; pemrosesan ulang ditolak untuk mencegah duplikasi."}), 409
 
     update_dataset_registry(dataset_id, processing_status="PROCESSING")
     result = process_staged_dataset(dataset_id)
@@ -147,7 +284,7 @@ def upload_dataset():
     if frame.empty:
         return jsonify({"ok": False, "error": "Dataset tidak memiliki baris data."}), 400
 
-    frame.columns = [str(c).strip() for c in frame.columns]
+    frame.columns = [str(c).strip().lower() for c in frame.columns]
 
     has_amount = any(c in frame.columns for c in ["amount_idr", "amount", "amount_original"])
     has_time = any(c in frame.columns for c in ["value_datetime_utc", "transaction_time", "transaction_timestamp", "created_at"])
@@ -215,6 +352,14 @@ def upload_dataset():
     registry.insert(0, entry)
     write_registry(registry)
 
+    if scoring_error:
+        return jsonify({
+            "ok": False,
+            "error": "Scoring AML gagal; dataset belum berhasil diproses.",
+            "details": scoring_error,
+            "dataset": entry,
+        }), 503
+
     susp_count = scoring_stats.get("predicted_suspicious", 0)
     high_count = scoring_stats.get("high_risk", 0)
     msg = (f"Berhasil mengimpor {len(frame):,} transaksi dari {upload.filename}. "
@@ -226,6 +371,232 @@ def upload_dataset():
         "message": msg,
         "dataset": entry,
         "scoring_stats": scoring_stats,
+    }), 201
+
+
+def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
+    """Persist AML predictions and flagged alerts after transaction rows exist."""
+    from backend.utils.db import get_db_cursor
+
+    records = scored.to_dict(orient="records")
+    prediction_rows = []
+    alert_rows = []
+    for row in records:
+        transaction_id = str(row["transaction_id"])
+        account_id = str(row["account_id"])
+        score = float(row["risk_score"])
+        risk_level = str(row["risk_level"])
+        prediction = str(row["prediction"])
+        prediction_id = f"AML-{batch_id[-12:]}-{uuid.uuid5(uuid.NAMESPACE_URL, transaction_id).hex[:20]}"
+        prediction_rows.append((
+            prediction_id, transaction_id, batch_id, prediction, score, risk_level, "AML-RF"
+        ))
+
+        if prediction == "SUSPICIOUS":
+            priority = "Critical" if score >= 0.8 else "High" if score >= 0.6 else "Medium"
+            alert_rows.append((
+                f"AML-{batch_id[-12:]}-{transaction_id}",
+                transaction_id,
+                account_id,
+                "AML",
+                priority,
+                score * 100.0,
+                risk_level,
+                prediction,
+                str(row.get("synthetic_pattern") or "BATCH_UPLOAD"),
+                float(row.get("amount_idr") or 0.0),
+                "OPEN",
+                "Unassigned",
+                "2h 15m",
+                f"AML Random Forest risk score: {score * 100.0:.1f}%.",
+                str(row.get("source_label") or "NEW_UPLOAD"),
+                1,
+                1,
+                batch_id,
+                dataset_name,
+                user_id,
+                "AML",
+            ))
+
+    with get_db_cursor(commit=True) as cursor:
+        cursor.executemany("""
+            INSERT INTO aml_predictions (
+                prediction_id, transaction_id, upload_batch_id, prediction,
+                risk_score, risk_level, model_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE prediction=VALUES(prediction),
+                risk_score=VALUES(risk_score), risk_level=VALUES(risk_level)
+        """, prediction_rows)
+        cursor.execute("UPDATE alerts SET is_latest = 0 WHERE alert_type = 'AML' AND is_latest = 1")
+        if alert_rows:
+            cursor.executemany("""
+                INSERT INTO alerts (
+                    alert_id, transaction_id, account_id, alert_type, priority,
+                    risk_score, risk_level, prediction, synthetic_pattern, amount_idr,
+                    status, assignee, sla, reason, source_label, is_uploaded, is_latest,
+                    upload_batch_id, dataset_name, user_id, detection_type
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE risk_score=VALUES(risk_score),
+                    risk_level=VALUES(risk_level), priority=VALUES(priority),
+                    upload_batch_id=VALUES(upload_batch_id), dataset_name=VALUES(dataset_name),
+                    is_latest=1
+            """, alert_rows)
+        cursor.execute(
+            "UPDATE upload_batches SET upload_type = 'DUAL', dataset_name = %s WHERE batch_id = %s",
+            (dataset_name, batch_id),
+        )
+
+    return len(alert_rows)
+
+
+@dataset_bp.post("/api/datasets/unified-upload")
+def unified_upload():
+    """Scores uploaded transactions through both AML and Fraud pipelines."""
+    current_usr = get_current_user()
+    if current_usr:
+        role = str(current_usr.get("role", "")).lower()
+        if role not in {"admin", "analyst", "data_engineer"}:
+            return jsonify({"ok": False, "error": f"Akses ditolak: role '{role}' tidak diizinkan mengunggah dataset."}), 403
+
+    auto_process = request.form.get("auto_process", "true").strip().lower()
+    if auto_process not in {"true", "1", "yes", "on"}:
+        return jsonify({
+            "ok": False,
+            "error": "Pemrosesan AML dan Fraud harus dijalankan saat upload; nonaktifkan opsi upload tanpa scoring tidak didukung.",
+        }), 400
+
+    frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
+    if error:
+        return jsonify({"ok": False, "error": error}), status
+    transaction = frames.get("transaction")
+    if transaction is None:
+        return jsonify({"ok": False, "error": "Dataset transaksi wajib disertakan untuk scoring AML dan Fraud."}), 400
+
+    validation_errors = [
+        f"{item['filename']}: {'; '.join(item['validation']['errors'])}"
+        for item in files
+        if not item["validation"]["ok"]
+    ]
+    if validation_errors:
+        return jsonify({"ok": False, "error": "Data tidak valid: " + " | ".join(validation_errors)}), 400
+
+    batch_id = f"FCIP-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:8].upper()}"
+    dataset_name = (request.form.get("dataset_name") or "FCIP Unified Batch").strip()[:80]
+    user_id = current_usr.get("user_id") if current_usr else "usr_admin"
+    uploaded_at = datetime.now(timezone.utc).isoformat()
+    safe_names = []
+    for item in files:
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(item["filename"]).name)[:100]
+        stored_name = f"{batch_id}_{safe_name}"
+        STAGING_DIR.mkdir(parents=True, exist_ok=True)
+        (STAGING_DIR / stored_name).write_bytes(item["raw"])
+        safe_names.append(stored_name)
+
+    def save_registry(processing_status, aml_status, fraud_status, aml_stats=None, fraud_stats=None):
+        entry = {
+            "dataset_id": batch_id,
+            "upload_id": batch_id,
+            "dataset_name": dataset_name,
+            "dataset_type": "DUAL",
+            "category": "DUAL",
+            "filename": ", ".join(safe_names),
+            "filenames": safe_names,
+            "total_files": len(files),
+            "rows": int(len(transaction)),
+            "uploaded_at": uploaded_at,
+            "user_id": user_id,
+            "processing_status": processing_status,
+            "aml_status": aml_status,
+            "fraud_status": fraud_status,
+            "scoring_stats": aml_stats or {},
+            "fraud_stats": fraud_stats or {},
+        }
+        registry = read_registry()
+        registry.insert(0, entry)
+        write_registry(registry)
+
+    try:
+        scored, aml_stats = score_and_integrate_dataset(
+            transaction,
+            dataset_id=batch_id,
+            dataset_name=dataset_name,
+            persist=False,
+        )
+    except Exception as exc:
+        save_registry("FAILED", "FAILED", "NOT_RUN")
+        return jsonify({"ok": False, "error": f"AML scoring gagal: {exc}", "batch_id": batch_id}), 503
+
+    try:
+        from backend.fraud.processor import execute_fraud_pipeline
+
+        fraud_result = execute_fraud_pipeline(
+            frames=frames,
+            user_id=user_id,
+            batch_id=batch_id,
+            dataset_name=dataset_name,
+        )
+    except Exception as exc:
+        save_registry("PARTIAL", "NOT_SAVED", "FAILED", aml_stats)
+        return jsonify({"ok": False, "partial": True, "error": f"Fraud scoring gagal: {exc}", "batch_id": batch_id}), 500
+
+    if not fraud_result.get("ok"):
+        save_registry("FAILED", "NOT_SAVED", "FAILED", aml_stats, fraud_result)
+        return jsonify({
+            "ok": False,
+            "error": fraud_result.get("error", "Fraud scoring gagal."),
+            "details": fraud_result.get("details"),
+            "batch_id": batch_id,
+        }), 422
+
+    try:
+        persist_scored_upload(scored)
+        aml_alerts_created = _persist_aml_predictions(scored, batch_id, dataset_name, user_id)
+    except Exception as exc:
+        save_registry("PARTIAL", "FAILED", "COMPLETED", aml_stats, fraud_result)
+        return jsonify({
+            "ok": False,
+            "partial": True,
+            "error": f"Fraud selesai, tetapi penyimpanan hasil AML gagal: {exc}",
+            "batch_id": batch_id,
+        }), 500
+
+    save_registry("COMPLETED", "COMPLETED", "COMPLETED", aml_stats, fraud_result)
+    fraud_samples = {
+        row["transaction_id"]: row
+        for row in fraud_result.get("sample_transactions", [])
+    }
+    sample_transactions = []
+    for row in scored.head(15).to_dict(orient="records"):
+        fraud_row = fraud_samples.get(str(row["transaction_id"]), {})
+        sample_transactions.append({
+            "transaction_id": str(row["transaction_id"]),
+            "account_id": str(row["account_id"]),
+            "amount_idr": float(row["amount_idr"]),
+            "channel": str(row["channel"]),
+            "aml_score": float(row["risk_score"]),
+            "fraud_score": float(fraud_row.get("fraud_score", 0.0)),
+            "risk_level": str(row["risk_level"]),
+            "rules_triggered": fraud_row.get("rules_triggered", "NONE"),
+        })
+
+    return jsonify({
+        "ok": True,
+        "message": (
+            f"Berhasil memproses {len(transaction):,} transaksi dengan AML dan Fraud. "
+            f"AML mendeteksi {aml_stats['predicted_suspicious']:,}; "
+            f"Fraud mendeteksi {fraud_result.get('predicted_suspicious', 0):,}."
+        ),
+        "batch_id": batch_id,
+        "upload_type": "DUAL",
+        "total_transactions": int(len(transaction)),
+        "overall_status": "COMPLETED",
+        "aml_status": "COMPLETED",
+        "aml_suspicious": aml_stats["predicted_suspicious"],
+        "aml_alerts_created": aml_alerts_created,
+        "fraud_status": "COMPLETED",
+        "fraud_detected": fraud_result.get("predicted_suspicious", 0),
+        "fraud_alerts_created": fraud_result.get("fraud_alerts_created", 0),
+        "sample_transactions": sample_transactions,
     }), 201
 
 
@@ -243,8 +614,7 @@ def api_generate_dummy():
 def upload_fraud():
     """Processes relational Fraud multi-dataset uploads with Fraud Isolation Forest pipeline."""
     try:
-        from backend.fraud.processor import execute_fraud_pipeline, identify_dataset_type
-        from backend.utils.db import get_db_cursor
+        from backend.fraud.processor import execute_fraud_pipeline
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Modul Fraud processor tidak tersedia: {exc}"}), 500
 
@@ -256,38 +626,26 @@ def upload_fraud():
 
     if not uploaded_files:
         return jsonify({"ok": False, "error": "Pilih minimal satu file dataset Fraud."}), 400
+    type_overrides = {
+        upload.filename: request.form.get(f"type_{upload.filename}") or request.form.get("dataset_type")
+        for upload in uploaded_files
+        if upload.filename
+    }
+    frames, _, error, status = _read_upload_frames(uploaded_files, type_overrides)
+    if error:
+        return jsonify({"ok": False, "error": error}), status
+    if "transaction" not in frames:
+        return jsonify({"ok": False, "error": "Dataset transaksi ('transaction') wajib disertakan dalam upload Fraud."}), 400
 
     batch_name = (request.form.get("dataset_name") or "Fraud Dataset Batch").strip()[:80]
     try:
         threshold = float(request.form.get("threshold", 0.5))
     except (ValueError, TypeError):
         threshold = 0.5
+    if not 0 <= threshold <= 1:
+        return jsonify({"ok": False, "error": "threshold harus antara 0 dan 1."}), 400
 
     batch_id = f"FRD-BATCH-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
-    frames = {}
-
-    for f in uploaded_files:
-        if not f.filename:
-            continue
-        ext = Path(f.filename).suffix.lower()
-        if ext not in [".csv", ".xlsx", ".xls"]:
-            continue
-        try:
-            if ext == ".csv":
-                df = pd.read_csv(f.stream, low_memory=False)
-            else:
-                df = pd.read_excel(f.stream, engine="openpyxl")
-        except Exception as exc:
-            return jsonify({"ok": False, "error": f"Gagal membaca file '{f.filename}': {exc}"}), 400
-
-        df.columns = [str(c).strip() for c in df.columns]
-        assigned_type = request.form.get(f"type_{f.filename}") or request.form.get("dataset_type")
-        if not assigned_type:
-            assigned_type = identify_dataset_type(list(df.columns))
-        frames[assigned_type.lower()] = df
-
-    if "transaction" not in frames:
-        return jsonify({"ok": False, "error": "Dataset transaksi ('transaction') wajib disertakan dalam upload Fraud."}), 400
 
     current_user = get_current_user()
     user_id = current_user.get("user_id") if current_user else "usr_admin"

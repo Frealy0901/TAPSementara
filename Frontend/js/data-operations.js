@@ -53,17 +53,18 @@ async function refreshHealth() {
     const modelPill = $('#healthModelPill');
     const modelTag = $('#modelTag');
     const dbConnected = Boolean(data.database_connected || data.database?.ok);
+    const fraudReady = Boolean(data.fraud_model_ready);
 
     if (data.ok) {
       if (dbPill) {
         dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> MariaDB: ${dbConnected ? 'Connected' : 'Disconnected'}`;
       }
       if (modelPill) {
-        modelPill.innerHTML = `<span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest`;
+        modelPill.innerHTML = `<span class="dot ${fraudReady ? 'cyan' : 'red'}"></span> AML Random Forest: Ready · Fraud Isolation Forest: ${fraudReady ? 'Ready' : 'Unavailable'}`;
       }
       if (modelTag) {
-        modelTag.className = 'tag green';
-        modelTag.textContent = 'Ready';
+        modelTag.className = fraudReady ? 'tag green' : 'tag amber';
+        modelTag.textContent = fraudReady ? 'AML + Fraud Ready' : 'AML Ready · Fraud Unavailable';
       }
       $('#treeCount') && ($('#treeCount').textContent = 100);
       $('#depthCount') && ($('#depthCount').textContent = 150);
@@ -123,33 +124,133 @@ async function loadExistingAmlDatasets() {
 }
 
 // =========================================================================
-// 4. UNIFIED DROPZONE & FILE SELECTION
+// 4. UNIFIED DROPZONE & FILE / FOLDER SELECTION
 // =========================================================================
+function isSupportedDatasetFile(file) {
+  if (!file || !file.name) return false;
+  const dotIdx = file.name.lastIndexOf('.');
+  if (dotIdx <= 0) return false;
+  const ext = file.name.slice(dotIdx).toLowerCase();
+  return ['.csv', '.xlsx', '.xls'].includes(ext);
+}
+
+async function readDirectoryEntryFiles(dirEntry) {
+  const files = [];
+  const reader = dirEntry.createReader();
+
+  async function readAllEntries() {
+    const entries = [];
+    while (true) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch || batch.length === 0) break;
+      entries.push(...batch);
+    }
+    return entries;
+  }
+
+  const entries = await readAllEntries();
+  for (const entry of entries) {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      if (isSupportedDatasetFile(file)) {
+        files.push(file);
+      }
+    } else if (entry.isDirectory) {
+      const nested = await readDirectoryEntryFiles(entry);
+      files.push(...nested);
+    }
+  }
+  return files;
+}
+
+async function extractDroppedDatasetFiles(dataTransfer) {
+  const items = dataTransfer?.items ? Array.from(dataTransfer.items) : [];
+  const hasEntrySupport = items.some(item => typeof item.webkitGetAsEntry === 'function');
+  if (!hasEntrySupport) {
+    return { files: Array.from(dataTransfer?.files || []), fromDirectory: false };
+  }
+
+  const collected = [];
+  let sawDirectory = false;
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    const entry = item.webkitGetAsEntry();
+    if (!entry) continue;
+    if (entry.isDirectory) {
+      sawDirectory = true;
+      const dirFiles = await readDirectoryEntryFiles(entry);
+      collected.push(...dirFiles);
+    } else if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      collected.push(file);
+    }
+  }
+  return { files: collected, fromDirectory: sawDirectory };
+}
+
 function setupUnifiedUpload() {
   const dropzone = $('#unifiedDropzone');
   const fileInput = $('#unifiedFileInput');
+  const folderInput = $('#unifiedFolderInput');
+  const browseFilesBtn = $('#browseFilesBtn');
+  const browseFolderBtn = $('#browseFolderBtn');
   const clearBtn = $('#unifiedClearBtn');
   const submitBtn = $('#unifiedSubmitBtn');
   const existingAmlSelect = $('#existingAmlSelect');
 
   if (dropzone && fileInput) {
+    if (browseFilesBtn) {
+      browseFilesBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fileInput.click();
+      });
+    }
+    if (browseFolderBtn && folderInput) {
+      browseFolderBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        folderInput.click();
+      });
+    }
     dropzone.addEventListener('click', () => fileInput.click());
     dropzone.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropzone.classList.add('dragover');
     });
     dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (e) => {
+    dropzone.addEventListener('drop', async (e) => {
       e.preventDefault();
       dropzone.classList.remove('dragover');
-      if (e.dataTransfer.files.length > 0) {
-        handleFilesAdded(Array.from(e.dataTransfer.files));
+      try {
+        const { files, fromDirectory } = await extractDroppedDatasetFiles(e.dataTransfer);
+        if (files.length > 0) {
+          handleFilesAdded(files);
+        } else if (fromDirectory) {
+          toast('Folder tidak berisi file dataset CSV atau Excel (.csv, .xlsx, .xls).', 'err');
+        }
+      } catch (err) {
+        console.error('Drop traversal error:', err);
+        if (e.dataTransfer.files.length > 0) {
+          handleFilesAdded(Array.from(e.dataTransfer.files));
+        }
       }
     });
 
     fileInput.addEventListener('change', () => {
       if (fileInput.files.length > 0) {
         handleFilesAdded(Array.from(fileInput.files));
+        fileInput.value = '';
+      }
+    });
+  }
+
+  if (folderInput) {
+    folderInput.addEventListener('change', () => {
+      const selected = Array.from(folderInput.files || []).filter(isSupportedDatasetFile);
+      folderInput.value = '';
+      if (selected.length > 0) {
+        handleFilesAdded(selected);
+      } else {
+        toast('Folder terpilih tidak berisi file CSV atau Excel (.csv, .xlsx, .xls).', 'err');
       }
     });
   }
@@ -159,6 +260,7 @@ function setupUnifiedUpload() {
       stagedFiles = [];
       detectionResult = null;
       if (fileInput) fileInput.value = '';
+      if (folderInput) folderInput.value = '';
       if (existingAmlSelect) existingAmlSelect.value = '';
       hideValidationMsg();
       renderStagedFiles();
@@ -246,7 +348,7 @@ function renderStagedFiles() {
       ? '<span class="badge-valid-col ok">✓ Valid</span>'
       : (item.missingColumns && item.missingColumns.length > 0)
         ? `<span class="badge-valid-col err" title="Kurang: ${item.missingColumns.join(', ')}">✕ Kolom Kurang</span>`
-        : '<span class="badge-valid-col" style="background:rgba(255,255,255,0.06);color:var(--text-muted)">Memeriksa...</span>';
+        : '<span class="badge-valid-col" style="background:var(--bg-secondary);color:var(--text-muted)">Memeriksa...</span>';
 
     return `
       <tr>
@@ -447,7 +549,7 @@ function updateActionControl(detection) {
     if (btnIcon) btnIcon.textContent = '🚀';
     if (btnText) btnText.textContent = 'Jalankan Fraud + AML Processing (Dual Pipeline)';
     if (canExec) {
-      showValidationMsg('info', '5 dataset lengkap (Customer, Account, Device, Merchant, Transaction) terdeteksi dengan relasi valid. Siap mengeksekusi Dual ML Pipeline.');
+      showValidationMsg('info', 'Dataset transaksi valid. AML Random Forest dan Fraud Isolation Forest siap dijalankan; file referensi tambahan bersifat opsional bila data master sudah tersedia.');
     } else {
       showValidationMsg('error', detection.validation_reason || 'Integritas relasional belum terpenuhi untuk Dual Pipeline.');
     }
@@ -534,11 +636,10 @@ async function executeUnifiedUpload() {
   });
 
   const batchName = $('#unifiedBatchName')?.value.trim() || `Unified Batch ${new Date().toLocaleDateString('id-ID')}`;
-  const autoProcess = $('#unifiedAutoProcess') ? $('#unifiedAutoProcess').checked : true;
   const amlBatchId = $('#existingAmlSelect')?.value || '';
 
   formData.append('dataset_name', batchName);
-  formData.append('auto_process', autoProcess ? 'true' : 'false');
+  formData.append('auto_process', 'true');
   if (amlBatchId) {
     formData.append('aml_batch_id', amlBatchId);
   }
@@ -547,42 +648,64 @@ async function executeUnifiedUpload() {
     updateStage(2, 'Tahap 2: Ingesti ke Database MariaDB...', 35);
     await new Promise(r => setTimeout(r, 400));
 
-    updateStage(3, 'Tahap 3 & 4: Mengeksekusi Dual ML Pipelines...', 60);
+    if (detectionResult?.pipeline_mode === 'AML_ONLY' && stagedFiles.length === 1) {
+      updateStage(3, 'Tahap 3: Scoring transaksi dengan AML Random Forest...', 60);
+      const amlFormData = new FormData();
+      amlFormData.append('file', stagedFiles[0].file);
+      amlFormData.append('dataset_name', batchName);
+      const res = await API.uploadDataset(amlFormData);
+      if (!res.ok) throw res;
 
-    const res = await API.unifiedUpload(formData);
-
-    updateStage(5, 'Tahap 5: Pembuatan Alert FCIP...', 85);
-    await new Promise(r => setTimeout(r, 300));
-
-    updateStage(6, 'Tahap 6: Sinkronisasi Dashboard & Selector...', 100);
-    for (let i = 1; i <= 6; i++) {
-      $(`#stage${i}`)?.setAttribute('class', 'stage-item completed');
-    }
-
-    if (res.ok) {
-      toast(res.message || 'Dataset berhasil diproses melalui Dual Pipeline!', 'ok');
-
-      // Update Global FCIP_DATASET context if available
-      if (window.FCIP_DATASET && res.batch_id) {
-        if (res.upload_type === 'DUAL' || res.upload_type === 'FRAUD') {
-          FCIP_DATASET.setActiveFraudUploadId(res.batch_id);
-        }
-        if (res.upload_type === 'DUAL' || res.upload_type === 'AML') {
-          FCIP_DATASET.setActiveAmlUploadId(res.batch_id);
-        }
+      updateStage(5, 'Tahap 5: Hasil scoring disimpan...', 85);
+      updateStage(6, 'Tahap 6: Sinkronisasi Dashboard & Selector...', 100);
+      for (let i = 1; i <= 6; i++) {
+        $(`#stage${i}`)?.setAttribute('class', 'stage-item completed');
       }
 
-      displayUnifiedResults(res);
-
-      // Clear staged files after success
+      toast(res.message || 'Dataset AML berhasil diproses.', 'ok');
       stagedFiles = [];
       const fileInput = $('#unifiedFileInput');
       if (fileInput) fileInput.value = '';
       renderStagedFiles();
-      loadUnifiedHistory();
+      showValidationMsg('info', res.message || 'Dataset AML berhasil diproses.');
       loadExistingAmlDatasets();
     } else {
-      throw res;
+      updateStage(3, 'Tahap 3 & 4: Mengeksekusi Dual ML Pipelines...', 60);
+      const res = await API.unifiedUpload(formData);
+
+      updateStage(5, 'Tahap 5: Pembuatan Alert FCIP...', 85);
+      await new Promise(r => setTimeout(r, 300));
+
+      updateStage(6, 'Tahap 6: Sinkronisasi Dashboard & Selector...', 100);
+      for (let i = 1; i <= 6; i++) {
+        $(`#stage${i}`)?.setAttribute('class', 'stage-item completed');
+      }
+
+      if (res.ok) {
+        toast(res.message || 'Dataset berhasil diproses melalui Dual Pipeline!', 'ok');
+
+        // Update Global FCIP_DATASET context if available
+        if (window.FCIP_DATASET && res.batch_id) {
+          if (res.upload_type === 'DUAL' || res.upload_type === 'FRAUD') {
+            FCIP_DATASET.setActiveFraudUploadId(res.batch_id);
+          }
+          if (res.upload_type === 'DUAL' || res.upload_type === 'AML') {
+            FCIP_DATASET.setActiveAmlUploadId(res.batch_id);
+          }
+        }
+
+        displayUnifiedResults(res);
+
+        // Clear staged files after success
+        stagedFiles = [];
+        const fileInput = $('#unifiedFileInput');
+        if (fileInput) fileInput.value = '';
+        renderStagedFiles();
+        loadUnifiedHistory();
+        loadExistingAmlDatasets();
+      } else {
+        throw res;
+      }
     }
   } catch (err) {
     console.error('Unified upload failed:', err);
@@ -734,7 +857,7 @@ async function loadUnifiedHistory() {
     }
   } catch (err) {
     console.warn('Failed to load unified history:', err);
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:16px;color:#f87171">Gagal memuat riwayat upload terpadu.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:16px;color:var(--red)">Gagal memuat riwayat upload terpadu.</td></tr>';
   }
 }
 

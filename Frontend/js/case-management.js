@@ -47,6 +47,7 @@ async function loadCasesFromApi() {
 
       const elExp = $('#caseStatExposure');
       if (elExp) elExp.textContent = formatRupiah(stats.total_exposure || dbCases.reduce((acc, c) => acc + (Number(c.exposure) || 0), 0));
+
     }
   } catch (err) {
     console.warn('Failed to load cases from API:', err);
@@ -77,6 +78,8 @@ function renderCases() {
 
   const filtered = getFilteredCases();
   const total = filtered.length;
+  const navCaseCount = $('#navCaseCount');
+  if (navCaseCount) navCaseCount.textContent = new Intl.NumberFormat('id-ID').format(total);
   const start = casePage * casePageSize;
   const pageItems = filtered.slice(start, start + casePageSize);
 
@@ -216,6 +219,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#caseStatusFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
   $('#caseAssigneeFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
 
+  $('#createCaseBtn')?.addEventListener('click', () => {
+    window.location.href = '/alerts';
+  });
   $('#exportCasesBtn')?.addEventListener('click', exportCasesCsv);
   $('#editCaseForm')?.addEventListener('submit', handleCaseFormSubmit);
   $('#closeCaseModalBtn')?.addEventListener('click', closeCaseModal);
@@ -234,14 +240,23 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#escalateCasesBtn')?.addEventListener('click', async () => {
     const checked = Array.from(document.querySelectorAll('.case-check:checked')).map(cb => cb.dataset.id);
     if (!checked.length) return toast('Pilih minimal satu kasus untuk eskalasi.', 'err');
-    for (const cid of checked) {
-      await fetch(`/api/cases/${encodeURIComponent(cid)}/update`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'ESCALATED', disposition: 'SAR/STR Filed' })
-      }).catch(() => {});
+    try {
+      const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      for (const cid of checked) {
+        const res = await fetch(`/api/cases/${encodeURIComponent(cid)}/update`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ status: 'ESCALATED', disposition: 'SAR/STR Filed' })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      toast(`${checked.length} kasus berhasil dieskalasi ke investigasi lanjut.`, 'ok');
+      await loadCasesFromApi();
+    } catch (err) {
+      toast(`Gagal mengeskalasi kasus: ${err.message}`, 'err');
     }
-    toast(`${checked.length} kasus berhasil dieskalasi ke investigasi lanjut.`, 'ok');
-    loadCasesFromApi();
   });
 });

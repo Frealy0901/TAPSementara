@@ -218,19 +218,24 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
 
     # If transaction: check datetime and amount validity
     if dataset_type == "transaction":
-        time_col = lower_map.get("value_datetime_utc") or lower_map.get("transaction_time") or lower_map.get("created_at")
+        time_col = (
+            lower_map.get("value_datetime_utc")
+            or lower_map.get("transaction_time")
+            or lower_map.get("created_at")
+            or lower_map.get("time")
+        )
         if time_col:
             dt = pd.to_datetime(df[time_col], errors="coerce", utc=True)
             invalid_dt = int(dt.isna().sum())
             if invalid_dt > 0:
                 errors.append(f"Terdapat {invalid_dt} baris tanggal transaksi tidak valid pada '{time_col}'.")
         else:
-            errors.append("Dataset transaksi harus memiliki kolom tanggal transaksi (value_datetime_utc / transaction_time).")
+            errors.append("Dataset transaksi harus memiliki kolom tanggal transaksi (value_datetime_utc / transaction_time / created_at / time).")
 
         amt_col = lower_map.get("amount_idr") or lower_map.get("amount") or lower_map.get("amount_original")
         if amt_col:
             amt = pd.to_numeric(df[amt_col], errors="coerce")
-            invalid_amt = int(amt.isna().sum() + (~np.isfinite(amt)).sum())
+            invalid_amt = int((~np.isfinite(amt)).sum())
             if invalid_amt > 0:
                 errors.append(f"Terdapat {invalid_amt} baris nominal tidak valid pada '{amt_col}'.")
         else:
@@ -244,6 +249,76 @@ def validate_single_frame(df: pd.DataFrame, dataset_type: str) -> Dict[str, Any]
         "errors": errors,
         "warnings": warnings,
     }
+
+
+def _fill_reference_features(tx: pd.DataFrame) -> pd.DataFrame:
+    """Map joined reference columns onto the feature names used during training."""
+    feature_sources = {
+        "account_currency": "currency",
+        "account_owner_type": "owner_type",
+        "customer_occupation": "occupation",
+        "customer_income_band": "income_band",
+        "customer_nationality": "nationality",
+        "customer_kyc_status": "kyc_status",
+        "customer_status": "customer_status",
+        "device_os_family": "os_family",
+        "device_app_version": "app_version",
+        "device_is_emulator_flag": "is_emulator_flag",
+        "device_is_rooted_flag": "is_rooted_flag",
+        "device_specificity_flag": "specificity_flag",
+        "merchant_mcc": "mcc",
+        "merchant_mcc_description": "mcc_description",
+        "merchant_volume_band": "declared_expected_volume_band",
+        "merchant_ticket_band": "declared_expected_ticket_band",
+        "merchant_operating_hours": "operating_hours_declared",
+        "merchant_mcc_flag": "mcc_flag",
+    }
+    for feature, source in feature_sources.items():
+        if source in tx.columns:
+            if feature in tx.columns:
+                tx[feature] = tx[feature].where(tx[feature].notna(), tx[source])
+            else:
+                tx[feature] = tx[source]
+
+    date_sources = {
+        "account_age_days": ("opened_date", None),
+        "customer_tenure_days": ("onboarding_date", "customer_record_available_at_tx"),
+        "device_age_days": ("first_seen", "device_seen_before_tx"),
+        "merchant_age_days": ("onboarded_date", "merchant_opened_before_tx"),
+    }
+    for feature, (source, available_feature) in date_sources.items():
+        if source not in tx.columns:
+            continue
+        reference_time = pd.to_datetime(tx[source], errors="coerce", utc=True).dt.tz_convert(None)
+        age_days = (tx["_tx_time"] - reference_time).dt.total_seconds() / 86400.0
+        if feature in tx.columns:
+            tx[feature] = tx[feature].where(tx[feature].notna(), age_days)
+        else:
+            tx[feature] = age_days
+        if available_feature:
+            available = (reference_time.notna() & (reference_time <= tx["_tx_time"])).astype(float)
+            if available_feature in tx.columns:
+                tx[available_feature] = tx[available_feature].where(tx[available_feature].notna(), available)
+            else:
+                tx[available_feature] = available
+
+    if "kyc_completeness_score" in tx.columns:
+        source = pd.to_numeric(tx["kyc_completeness_score"], errors="coerce")
+        if "customer_kyc_completeness_score" in tx.columns:
+            tx["customer_kyc_completeness_score"] = tx["customer_kyc_completeness_score"].where(
+                tx["customer_kyc_completeness_score"].notna(), source
+            )
+        else:
+            tx["customer_kyc_completeness_score"] = source
+
+    return tx
+
+
+def _db_value_or_none(value: Any) -> Any:
+    try:
+        return None if pd.isna(value) else value
+    except (TypeError, ValueError):
+        return value
 
 
 def validate_relational_integrity(frames: Dict[str, pd.DataFrame], aml_batch_id: Optional[str] = None) -> Dict[str, Any]:
@@ -386,28 +461,42 @@ def execute_fraud_pipeline(
     t0 = time.time()
     batch_id = batch_id or f"FRD-BATCH-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
 
+    frames = {name.lower(): frame.copy() for name, frame in frames.items()}
+    for frame in frames.values():
+        frame.columns = [str(column).strip().lower() for column in frame.columns]
+
     source_aml_id = aml_batch_id
     source_aml_name = None
 
     tx_df = frames.get("transaction")
-    if tx_df is None or tx_df.empty:
+    if tx_df is None:
         # Automatically pull transactions from the active/latest AML transaction dataset
         tx_df, source_aml_id, source_aml_name = fetch_latest_aml_transactions(aml_batch_id)
 
-    if tx_df is None or tx_df.empty:
+    if tx_df is None:
         return {
             "ok": False,
             "error": "Dataset transaksi AML tidak ditemukan di database. Silakan unggah dataset transaksi pada modul AML terlebih dahulu."
         }
 
+    tx_df = tx_df.copy()
+    tx_df.columns = [str(column).strip().lower() for column in tx_df.columns]
+    validation = validate_single_frame(tx_df, "transaction")
+    if not validation["ok"]:
+        return {
+            "ok": False,
+            "error": "Dataset transaksi tidak valid.",
+            "details": validation["errors"],
+        }
+
     tx = tx_df.copy()
-    tx.columns = [str(c).strip() for c in tx.columns]
 
     # Standardize column names
     col_map = {
         "amount": "amount_idr",
         "amount_original": "amount_idr",
         "transaction_time": "value_datetime_utc",
+        "created_at": "value_datetime_utc",
         "time": "value_datetime_utc",
     }
     for old_col, new_col in col_map.items():
@@ -438,7 +527,7 @@ def execute_fraud_pipeline(
             # 1. Upsert uploaded reference tables if provided
             if "customer" in frames and not frames["customer"].empty:
                 c_df = frames["customer"].copy()
-                for col in ["customer_id", "full_name", "kyc_status", "occupation", "income_band", "nationality", "customer_status"]:
+                for col in ["customer_id", "full_name", "kyc_status", "occupation", "income_band", "nationality", "customer_status", "onboarding_date"]:
                     if col not in c_df.columns: c_df[col] = None
 
                 def _safe_cust_score(val):
@@ -451,44 +540,51 @@ def execute_fraud_pipeline(
 
                 cust_rows = [(str(r.get("customer_id")), str(r.get("full_name") or ""), str(r.get("occupation") or ""),
                               str(r.get("income_band") or ""), str(r.get("nationality") or "ID"), str(r.get("kyc_status") or "VERIFIED"),
-                              _safe_cust_score(r.get("kyc_completeness_score")), str(r.get("customer_status") or "ACTIVE"))
+                              _safe_cust_score(r.get("kyc_completeness_score")), str(r.get("customer_status") or "ACTIVE"),
+                              _db_value_or_none(r.get("onboarding_date")))
                              for r in c_df.to_dict(orient="records")]
                 cur.executemany("""
-                    INSERT INTO customers (customer_id, full_name, occupation, income_band, nationality, kyc_status, kyc_completeness_score, customer_status)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), occupation=VALUES(occupation), kyc_status=VALUES(kyc_status)
+                    INSERT INTO customers (customer_id, full_name, occupation, income_band, nationality, kyc_status, kyc_completeness_score, customer_status, onboarding_date)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), occupation=VALUES(occupation), kyc_status=VALUES(kyc_status), onboarding_date=VALUES(onboarding_date)
                 """, cust_rows)
 
             if "account" in frames and not frames["account"].empty:
                 a_df = frames["account"].copy()
-                for col in ["account_id", "customer_id", "account_type", "currency", "owner_type", "status"]:
+                for col in ["account_id", "customer_id", "account_type", "currency", "owner_type", "status", "opened_date"]:
                     if col not in a_df.columns: a_df[col] = None
                 acc_rows = [(str(r.get("account_id")), str(r.get("customer_id") or ""), str(r.get("owner_type") or "individu"),
-                              str(r.get("account_type") or "wallet"), str(r.get("currency") or "IDR"), str(r.get("status") or "active"))
+                              str(r.get("account_type") or "wallet"), str(r.get("currency") or "IDR"), str(r.get("status") or "active"),
+                              _db_value_or_none(r.get("opened_date")))
                              for r in a_df.to_dict(orient="records")]
                 cur.executemany("""
-                    INSERT INTO accounts (account_id, customer_id, owner_type, account_type, currency, status)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status)
+                    INSERT INTO accounts (account_id, customer_id, owner_type, account_type, currency, status, opened_date)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE status=VALUES(status), opened_date=VALUES(opened_date)
                 """, acc_rows)
 
             if "device" in frames and not frames["device"].empty:
                 d_df = frames["device"].copy()
-                for col in ["device_id", "device_type", "os_family", "app_version", "is_emulator_flag", "is_rooted_flag", "specificity_flag"]:
+                for col in ["device_id", "device_type", "os_family", "app_version", "first_seen", "is_emulator_flag", "is_rooted_flag", "specificity_flag"]:
                     if col not in d_df.columns: d_df[col] = None
                 dev_rows = [(str(r.get("device_id")), str(r.get("device_type") or "MOBILE_PHONE"), str(r.get("os_family") or "ANDROID"),
-                             str(r.get("app_version") or "4.2.0"), 1 if str(r.get("is_emulator_flag")).lower() in ("true","1") else 0,
+                             str(r.get("app_version") or "4.2.0"), _db_value_or_none(r.get("first_seen")),
+                             1 if str(r.get("is_emulator_flag")).lower() in ("true","1") else 0,
                              1 if str(r.get("is_rooted_flag")).lower() in ("true","1") else 0, str(r.get("specificity_flag") or "HIGH_SPECIFICITY"))
                             for r in d_df.to_dict(orient="records")]
                 cur.executemany("""
-                    INSERT INTO devices (device_id, device_type, os_family, app_version, is_emulator_flag, is_rooted_flag, specificity_flag)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE app_version=VALUES(app_version)
+                    INSERT INTO devices (device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE app_version=VALUES(app_version), first_seen=VALUES(first_seen)
                 """, dev_rows)
 
             if "merchant" in frames and not frames["merchant"].empty:
                 m_df = frames["merchant"].copy()
-                for col in ["merchant_id", "merchant_name", "mcc", "mcc_description", "status", "outlet_count"]:
+                for col in [
+                    "merchant_id", "merchant_name", "mcc", "mcc_description", "status", "outlet_count",
+                    "declared_expected_volume_band", "declared_expected_ticket_band", "onboarded_date",
+                    "operating_hours_declared", "mcc_flag",
+                ]:
                     if col not in m_df.columns: m_df[col] = None
 
                 def _safe_mcc(val):
@@ -508,12 +604,24 @@ def execute_fraud_pipeline(
                         return 1
 
                 mer_rows = [(str(r.get("merchant_id")), str(r.get("merchant_name") or ""), _safe_mcc(r.get("mcc")),
-                             str(r.get("mcc_description") or "Retail"), str(r.get("status") or "ACTIVE"), _safe_outlet(r.get("outlet_count")))
+                             str(r.get("mcc_description") or "Retail"), str(r.get("status") or "ACTIVE"), _safe_outlet(r.get("outlet_count")),
+                             _db_value_or_none(r.get("declared_expected_volume_band")),
+                             _db_value_or_none(r.get("declared_expected_ticket_band")),
+                             _db_value_or_none(r.get("onboarded_date")),
+                             _db_value_or_none(r.get("operating_hours_declared")),
+                             _db_value_or_none(r.get("mcc_flag")))
                             for r in m_df.to_dict(orient="records")]
                 cur.executemany("""
-                    INSERT INTO merchants (merchant_id, merchant_name, mcc, mcc_description, status, outlet_count)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status)
+                    INSERT INTO merchants (
+                        merchant_id, merchant_name, mcc, mcc_description, status, outlet_count,
+                        declared_expected_volume_band, declared_expected_ticket_band, onboarded_date,
+                        operating_hours_declared, mcc_flag
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE status=VALUES(status), mcc=VALUES(mcc), mcc_description=VALUES(mcc_description),
+                        declared_expected_volume_band=VALUES(declared_expected_volume_band),
+                        declared_expected_ticket_band=VALUES(declared_expected_ticket_band),
+                        onboarded_date=VALUES(onboarded_date), operating_hours_declared=VALUES(operating_hours_declared),
+                        mcc_flag=VALUES(mcc_flag), outlet_count=VALUES(outlet_count)
                 """, mer_rows)
 
             # 2. Fetch reference data for transactions from DB if not in uploaded frames
@@ -539,6 +647,28 @@ def execute_fraud_pipeline(
 
             cust_ref = frames.get("customer") if ("customer" in frames and not frames["customer"].empty) else customers_db
 
+            device_needed = list(set(tx["device_id"].dropna())) if "device_id" in tx.columns else []
+            devices_db = pd.DataFrame()
+            if device_needed and ("device" not in frames or frames["device"].empty):
+                placeholders = ','.join(['%s'] * len(device_needed[:5000]))
+                cur.execute(
+                    f"SELECT device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag FROM devices WHERE device_id IN ({placeholders})",
+                    device_needed[:5000],
+                )
+                devices_db = pd.DataFrame(cur.fetchall())
+            device_ref = frames.get("device") if ("device" in frames and not frames["device"].empty) else devices_db
+
+            merchant_needed = list(set(tx["merchant_id"].dropna())) if "merchant_id" in tx.columns else []
+            merchants_db = pd.DataFrame()
+            if merchant_needed and ("merchant" not in frames or frames["merchant"].empty):
+                placeholders = ','.join(['%s'] * len(merchant_needed[:5000]))
+                cur.execute(
+                    f"SELECT merchant_id, mcc, mcc_description, declared_expected_volume_band, declared_expected_ticket_band, onboarded_date, outlet_count, operating_hours_declared, mcc_flag FROM merchants WHERE merchant_id IN ({placeholders})",
+                    merchant_needed[:5000],
+                )
+                merchants_db = pd.DataFrame(cur.fetchall())
+            merchant_ref = frames.get("merchant") if ("merchant" in frames and not frames["merchant"].empty) else merchants_db
+
             # 3. Relational feature engineering
             if not acc_ref.empty:
                 tx = tx.merge(acc_ref, on="account_id", how="left", suffixes=("", "_acc"))
@@ -546,12 +676,12 @@ def execute_fraud_pipeline(
                 tx = tx.merge(cust_ref, on="customer_id", how="left", suffixes=("", "_cust"))
 
             # Devices
-            if "device" in frames and not frames["device"].empty:
-                tx = tx.merge(frames["device"], on="device_id", how="left", suffixes=("", "_dev"))
+            if not device_ref.empty and "device_id" in tx.columns:
+                tx = tx.merge(device_ref, on="device_id", how="left", suffixes=("", "_dev"))
 
             # Merchants
-            if "merchant" in frames and not frames["merchant"].empty:
-                tx = tx.merge(frames["merchant"], on="merchant_id", how="left", suffixes=("", "_merch"))
+            if not merchant_ref.empty and "merchant_id" in tx.columns:
+                tx = tx.merge(merchant_ref, on="merchant_id", how="left", suffixes=("", "_merch"))
 
             def _get_num_series(df, col, default):
                 if col in df.columns:
@@ -562,6 +692,7 @@ def execute_fraud_pipeline(
                     return s.fillna(default)
                 return s.fillna(default)
 
+            tx = _fill_reference_features(tx)
             tx["hour"] = tx["_tx_time"].dt.hour
             tx["day_of_week"] = tx["_tx_time"].dt.dayofweek
             tx["log_amount_idr"] = np.log1p(tx["amount_idr"].clip(lower=0))
@@ -579,9 +710,6 @@ def execute_fraud_pipeline(
             tx["prior_in_amount_idr_24h"] = _get_num_series(tx, "prior_in_amount_idr_24h", 0.0)
             tx["prior_out_amount_idr_24h"] = _get_num_series(tx, "prior_out_amount_idr_24h", tx["amount_idr"])
             tx["minutes_since_previous_tx"] = _get_num_series(tx, "minutes_since_previous_tx", 45.0)
-            tx["customer_record_available_at_tx"] = 1.0
-            tx["device_seen_before_tx"] = 1.0
-            tx["merchant_opened_before_tx"] = 1.0
 
             # Default categoricals
             defaults = {
@@ -593,7 +721,8 @@ def execute_fraud_pipeline(
                 "device_os_family": "ANDROID", "device_app_version": "4.2.0", "device_is_emulator_flag": "False",
                 "device_is_rooted_flag": "False", "device_specificity_flag": "HIGH_SPECIFICITY",
                 "merchant_mcc": 5411, "merchant_mcc_description": "Grocery Stores", "merchant_volume_band": "100K-500K",
-                "merchant_ticket_band": "250K-1M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID"
+                "merchant_ticket_band": "250K-1M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID",
+                "customer_record_available_at_tx": 0.0, "device_seen_before_tx": 0.0, "merchant_opened_before_tx": 0.0,
             }
             for col, default_val in defaults.items():
                 if col not in tx.columns:
@@ -784,6 +913,25 @@ def execute_fraud_pipeline(
                 "low": low_count
             },
             "elapsed_seconds": elapsed,
+            "sample_transactions": [
+                {
+                    "transaction_id": str(r.get("transaction_id")),
+                    "account_id": str(r.get("account_id")),
+                    "amount_idr": float(r.get("amount_idr") or 0.0),
+                    "channel": str(r.get("channel") or "MOBILE_APP"),
+                    "fraud_score": float(round(score, 4)),
+                    "risk_level": lvl,
+                    "prediction": pred,
+                    "rules_triggered": rules,
+                }
+                for r, score, lvl, pred, rules in list(zip(
+                    tx_records,
+                    final_scores,
+                    final_risk_levels,
+                    final_predictions,
+                    rules_triggered_list,
+                ))[:15]
+            ],
             "sample_alerts": [
                 {
                     "alert_id": f"FRD-{r.get('transaction_id')}",

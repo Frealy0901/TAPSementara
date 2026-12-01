@@ -3,6 +3,58 @@
  * Clean hairlines, muted status accents, quiet chrome
  */
 
+.global-overview-section > .page-heading {
+  padding: 34px 38px;
+  margin-bottom: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--r-card);
+  background: #0A2638;
+}
+
+.global-overview-section > .page-heading .eyebrow {
+  color: #A7C0CD;
+}
+
+.global-overview-section > .page-heading h1 {
+  max-width: 720px;
+  color: #FFFFFF;
+  font-size: 42px;
+  line-height: 1.12;
+}
+
+.global-overview-section > .page-heading p {
+  color: #C5D2D9;
+}
+
+.global-overview-section > .page-heading #dashCurrentUserName,
+.global-overview-section > .page-heading #dashLiveTime {
+  color: #FFFFFF !important;
+}
+
+.global-overview-section > .page-heading .tag.cyan {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.global-overview-section > .page-heading .btn.secondary {
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.global-overview-section > .page-heading .btn:not(.secondary) {
+  color: #0A2638;
+  background: #FFFFFF;
+}
+
+.global-overview-section > .page-heading .btn:not(.secondary):hover {
+  background: #E8EEF1;
+}
+
+.global-overview-section > .page-heading .btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
 /* Editorial Minimalist KPI Strip */
 .editorial-kpi-strip {
   display: grid;
@@ -65,6 +117,12 @@
 }
 
 @media (max-width: 640px) {
+  .global-overview-section > .page-heading {
+    padding: 24px 20px;
+  }
+  .global-overview-section > .page-heading h1 {
+    font-size: 34px;
+  }
   .editorial-kpi-strip {
     grid-template-columns: 1fr;
   }

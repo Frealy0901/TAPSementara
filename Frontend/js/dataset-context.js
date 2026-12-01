@@ -162,7 +162,7 @@ const FCIP_DATASET = (function() {
           <div>
             <div class="dual-select-label">
               <span>Pilih Fraud Dataset Aktif</span>
-              <small style="color:#f87171;font-size:9px">Urutkan terbaru</small>
+              <small style="color:var(--red);font-size:9px">Urutkan terbaru</small>
             </div>
             <select class="dual-select" id="fraudDatasetSelect">
               ${fraudOptions}
@@ -188,7 +188,7 @@ const FCIP_DATASET = (function() {
             </div>
           </div>
           <div style="margin-top:8px;text-align:right">
-            <button type="button" class="btn ghost small" style="color:#f87171;border:1px solid rgba(239,68,68,0.3);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('FRAUD')">⎋ Tutup Dataset</button>
+            <button type="button" class="btn ghost small" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('FRAUD')">⎋ Tutup Dataset</button>
           </div>
         ` : `
           <div class="dual-selector-empty">
@@ -221,7 +221,7 @@ const FCIP_DATASET = (function() {
           <div>
             <div class="dual-select-label">
               <span>Pilih AML Dataset Aktif</span>
-              <small style="color:#38bdf8;font-size:9px">Urutkan terbaru</small>
+              <small style="color:var(--accent);font-size:9px">Urutkan terbaru</small>
             </div>
             <select class="dual-select" id="amlDatasetSelect">
               ${amlOptions}
@@ -247,7 +247,7 @@ const FCIP_DATASET = (function() {
             </div>
           </div>
           <div style="margin-top:8px;text-align:right">
-            <button type="button" class="btn ghost small" style="color:#f87171;border:1px solid rgba(239,68,68,0.3);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('AML')">⎋ Tutup Dataset</button>
+            <button type="button" class="btn ghost small" style="color:var(--red);border:1px solid var(--red-border);font-size:10px;padding:3px 8px" onclick="FCIP_DATASET.closeActiveDataset('AML')">⎋ Tutup Dataset</button>
           </div>
         ` : `
           <div class="dual-selector-empty">

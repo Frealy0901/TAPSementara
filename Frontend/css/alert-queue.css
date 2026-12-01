@@ -110,7 +110,7 @@
 }
 
 .table-wrap tbody tr:hover td {
-  background: rgba(12, 38, 54, 0.45);
+  background: var(--bg-secondary);
 }
 
 .table-wrap td .id-link {
@@ -180,7 +180,7 @@
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(6, 27, 41, 0.85);
+  background: rgba(8, 35, 51, 0.48);
   backdrop-filter: blur(8px);
   display: none;
   align-items: center;
@@ -202,7 +202,7 @@
   max-height: 92vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow);
   overflow: hidden;
 }
 
@@ -301,27 +301,27 @@
 }
 
 .type-pill.fraud-aml {
-  background: rgba(168, 85, 247, 0.15);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--border-active);
 }
 
 .type-pill.fraud {
-  background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px solid var(--red-border);
 }
 
 .type-pill.aml {
-  background: rgba(93, 158, 170, 0.15);
-  color: #5D9EAA;
-  border: 1px solid rgba(93, 158, 170, 0.3);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--border-active);
 }
 
 .priority.critical {
-  background: rgba(220, 38, 38, 0.15);
-  color: #ef4444;
-  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px solid var(--red-border);
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 2px 8px;
@@ -330,9 +330,9 @@
 }
 
 .priority.high {
-  background: rgba(249, 115, 22, 0.15);
-  color: #f97316;
-  border: 1px solid rgba(249, 115, 22, 0.35);
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber-border);
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 2px 8px;
@@ -341,9 +341,9 @@
 }
 
 .priority.medium {
-  background: rgba(234, 179, 8, 0.15);
-  color: #eab308;
-  border: 1px solid rgba(234, 179, 8, 0.35);
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber-border);
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 2px 8px;
@@ -352,9 +352,9 @@
 }
 
 .priority.low {
-  background: rgba(148, 163, 184, 0.15);
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: var(--bg-secondary);
+  color: var(--muted);
+  border: 1px solid var(--border);
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 2px 8px;

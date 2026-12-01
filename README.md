@@ -96,7 +96,26 @@ python scripts/run_server.py
 ```
 Aplikasi akan aktif di **http://127.0.0.1:5001/**.
 
-### 4. Menjalankan Suite Pengujian Otomatis
+### 4. Upload dan Menjalankan Deteksi AML & Fraud
+1. Masuk ke **Data Operations → Unified Data Upload** dengan akun ber-role `admin`, `analyst`, atau `data_engineer`.
+2. Unggah file transaksi CSV/Excel yang memiliki `transaction_id`, `account_id`, kolom nominal (`amount_idr`, `amount`, atau `amount_original`), serta kolom waktu transaksi (`value_datetime_utc` atau `transaction_time`). Maksimal lima file per batch; total request dibatasi 50 MB.
+3. File Customer, Account, Device, dan Merchant dapat disertakan untuk memperkaya fitur Fraud, tetapi tidak wajib jika referensinya sudah tersedia di database.
+4. Periksa hasil deteksi dan validasi kolom, beri nama batch, lalu jalankan pipeline. Batch yang berhasil diproses tercatat pada riwayat upload, dashboard alert, dan laporan.
+
+Status model dapat diperiksa melalui `http://127.0.0.1:5001/api/health`; endpoint `http://127.0.0.1:5001/api/fraud-metrics` menampilkan metrik evaluasi Fraud. Model berstatus siap hanya berarti model dapat dimuat—bukan jaminan kualitas deteksi. Evaluasi metrik pada data yang sesuai sebelum menggunakan hasil untuk keputusan operasional.
+
+### Membuat Kasus Investigasi dari Alert
+1. Buka **Alert Queue**, lalu klik **Account ID** untuk membuka detail akun.
+2. Klik **Buat Kasus**. Sistem menautkan kasus baru ke alert berisiko tertinggi pada akun dan batch yang sedang dipilih.
+3. Buka **Case Management** untuk memperbarui status, penyelidik, disposisi, dan catatan. Alert yang sudah memiliki kasus tidak dapat dibuatkan duplikat.
+
+### Menggunakan Reporting
+1. Buka **Reporting**, pilih jenis laporan (Comprehensive, Fraud, AML, atau Cases), tingkat risiko, dan rentang waktu.
+2. Klik **Apply Scope** untuk memperbarui metrik. Rentang 7/30 hari memakai waktu pencatatan data; **Current Active Batch** memakai batch upload terbaru.
+3. Klik **Export CSV Report** untuk mengunduh data dengan cakupan filter yang sama. Jenis **Cases** mengekspor catatan investigasi.
+4. SLA ditampilkan sebagai **N/A** karena skema saat ini tidak menyimpan tenggat dan waktu penyelesaian yang dapat diverifikasi. Disposisi STR/SAR bukan konfirmasi bahwa laporan telah disampaikan ke regulator.
+
+### 5. Menjalankan Suite Pengujian Otomatis
 Jalankan verifikasi sistem untuk autentikasi RBAC dan incoming critical accounts triage:
 ```bash
 # 1. Pengujian 9 Test Suite Autentikasi, RBAC & Model Scoring

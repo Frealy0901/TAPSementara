@@ -31,7 +31,7 @@
 }
 
 .dual-selector-card:hover {
-  border-color: rgba(170, 184, 194, 0.22);
+  border-color: var(--border-active);
 }
 
 /* Fraud Card Accent */
@@ -110,7 +110,7 @@
 .badge-latest {
   background: var(--accent-bg) !important;
   color: var(--accent) !important;
-  border: 1px solid rgba(93, 158, 170, 0.3) !important;
+  border: 1px solid var(--border-active) !important;
   font-size: 9px !important;
   font-weight: 600 !important;
   padding: 2px 6px !important;
@@ -276,4 +276,146 @@
 .gds-type-pill {
   font-size: 10px;
   color: var(--muted);
+}
+
+.single-dataset-selector-card {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.single-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.single-card-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.single-card-icon {
+  color: var(--accent);
+  line-height: 1.4;
+}
+
+.single-card-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.single-card-subtitle {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.single-select-body {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.single-select-control-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.single-select-label {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.single-dataset-select {
+  min-width: 0;
+  flex: 1;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  font: inherit;
+}
+
+.single-dataset-select:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.single-card-badge-row .gds-status-pill {
+  display: inline-flex;
+  padding: 3px 8px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--border-active);
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.single-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+}
+
+.single-meta-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.single-meta-label {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.single-meta-val {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.single-meta-val.code {
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 700px) {
+  .single-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .single-card-header,
+  .single-select-control-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .single-dataset-selector-card {
+    padding: 14px;
+  }
 }

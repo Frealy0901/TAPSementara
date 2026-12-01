@@ -332,6 +332,8 @@ document.addEventListener('DOMContentLoaded', () => {
     authToken = auth.token;
     hideAuthScreen();
     updateUserUI();
+    // Update sidebar navigation counts globally on every page load
+    updateSidebarNavCounts();
   } else {
     clearAuth();
     showAuthScreen('login');
@@ -354,6 +356,8 @@ document.addEventListener('DOMContentLoaded', () => {
           hideAuthScreen();
           updateUserUI();
           toast(`Selamat datang, ${res.user.full_name || res.user.role}!`, 'ok');
+          // Update sidebar navigation counts after login
+          updateSidebarNavCounts();
           if (typeof window.onAuthSuccess === 'function') {
             window.onAuthSuccess();
           }
@@ -448,3 +452,40 @@ window.FCIP_GLOBAL = {
   idr,
   escapeHtml
 };
+
+// Global function to update sidebar navigation counts
+async function updateSidebarNavCounts() {
+  const numberFormat = new Intl.NumberFormat('id-ID');
+  const onAlertQueuePage = Boolean($('#view-alerts'));
+  const onCaseManagementPage = Boolean($('#view-cases'));
+
+  const updateAlertCount = async () => {
+    if (onAlertQueuePage) return;
+    try {
+      const data = await API.getCriticalAccounts({ priority: 'ALL', page: 0, limit: 1 });
+      if (!data?.ok) throw new Error(data?.error || 'Data Alert Queue tidak tersedia.');
+      const navAlertCount = $('#navAlertCount');
+      if (navAlertCount) navAlertCount.textContent = numberFormat.format(Number(data.total_accounts) || 0);
+    } catch (err) {
+      console.warn('Failed to update Alert Queue sidebar count:', err);
+    }
+  };
+
+  const updateCaseCount = async () => {
+    if (onCaseManagementPage) return;
+    try {
+      const data = await API.getCases();
+      if (!data?.ok || !Array.isArray(data.cases)) {
+        throw new Error(data?.error || 'Data Case Management tidak tersedia.');
+      }
+      const navCaseCount = $('#navCaseCount');
+      if (navCaseCount) navCaseCount.textContent = numberFormat.format(data.cases.length);
+    } catch (err) {
+      console.warn('Failed to update Case Management sidebar count:', err);
+    }
+  };
+
+  await Promise.all([updateAlertCount(), updateCaseCount()]);
+}
+
+window.updateSidebarNavCounts = updateSidebarNavCounts;

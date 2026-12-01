@@ -1,6 +1,6 @@
 /**
  * FCIP Alert Queue Management & Triage
- * Displays unique Accounts having CRITICAL priority alerts from Fraud and/or AML.
+ * Displays unique accounts with alert records from Fraud and/or AML.
  */
 (function() {
 'use strict';
@@ -11,6 +11,8 @@ const accountPageSize = 25;
 let totalAccountCount = 0;
 let totalPages = 1;
 let searchDebounceTimer = null;
+let activeCaseContext = null;
+let lastLoadError = null;
 
 function formatNumber(n) {
   return new Intl.NumberFormat('id-ID').format(Number(n) || 0);
@@ -96,6 +98,8 @@ async function loadAlertsFromApi() {
     }
     if (priorityVal && priorityVal.toUpperCase() !== 'ALL') {
       params.priority = priorityVal.toUpperCase();
+    } else {
+      params.priority = 'ALL';
     }
     if (searchVal) {
       params.search = searchVal;
@@ -107,18 +111,21 @@ async function loadAlertsFromApi() {
       params.analyst = assigneeVal;
     }
 
+    lastLoadError = null;
     const res = await API.getCriticalAccounts(params);
     if (res && res.ok && Array.isArray(res.accounts)) {
       criticalAccounts = res.accounts;
       totalAccountCount = Number(res.total_accounts) || 0;
       totalPages = Number(res.total_pages) || 1;
     } else {
+      lastLoadError = (res && res.error) || 'Data alert tidak tersedia.';
       criticalAccounts = [];
       totalAccountCount = 0;
       totalPages = 1;
     }
   } catch (err) {
     console.warn('API getCriticalAccounts error:', err);
+    lastLoadError = (err && (err.error || err.message)) || 'Gagal terhubung ke API Alert Queue.';
     criticalAccounts = [];
     totalAccountCount = 0;
     totalPages = 1;
@@ -131,7 +138,9 @@ function renderAlertQueue() {
   const tbody = $('#alertQueueBody') || $('#alertQueueTableBody');
   if (!tbody) return;
 
-  if (criticalAccounts.length === 0) {
+  if (lastLoadError) {
+    tbody.innerHTML = `<tr><td colspan="10"><div class="empty-state" style="text-align:center;padding:36px;color:var(--red)">⚠️ ${escapeHtml(lastLoadError)}</div></td></tr>`;
+  } else if (criticalAccounts.length === 0) {
     tbody.innerHTML = '<tr><td colspan="10"><div class="empty-state" style="text-align:center;padding:36px;color:var(--text-muted)">Tidak ada akun dengan alert yang cocok dengan kriteria filter pada dataset ini.</div></td></tr>';
   } else {
     const startIndex = accountPage * accountPageSize;
@@ -148,7 +157,7 @@ function renderAlertQueue() {
       const scoreVal = Number(a.highest_risk_score) || 0;
       let scoreColor = 'var(--text-secondary)';
       if (scoreVal >= 80) scoreColor = 'var(--red)';
-      else if (scoreVal >= 60) scoreColor = '#f97316';
+      else if (scoreVal >= 60) scoreColor = 'var(--amber)';
       else if (scoreVal >= 30) scoreColor = 'var(--amber)';
 
       const prioRaw = String(a.priority || 'MEDIUM').toUpperCase();
@@ -346,6 +355,7 @@ function initAlertQueue() {
 
   $('#closeAccountModalBtn')?.addEventListener('click', closeAccountDetailModal);
   $('#closeAccountModalFooterBtn')?.addEventListener('click', closeAccountDetailModal);
+  $('#createCaseFromAlertBtn')?.addEventListener('click', createCaseFromAlert);
   $('#accountDetailBackdrop')?.addEventListener('click', (e) => {
     if (e.target.id === 'accountDetailBackdrop') closeAccountDetailModal();
   });
@@ -363,6 +373,17 @@ if (document.readyState === 'loading') {
 async function openAccountDetailModal(accountId, alertType, uploadBatchId) {
   const backdrop = $('#accountDetailBackdrop');
   if (!backdrop) return;
+
+  activeCaseContext = {
+    account_id: accountId,
+    alert_type: alertType,
+    upload_id: uploadBatchId || ''
+  };
+  const createCaseBtn = $('#createCaseFromAlertBtn');
+  if (createCaseBtn) {
+    createCaseBtn.disabled = false;
+    createCaseBtn.textContent = 'Buat Kasus';
+  }
 
   const isFraud = String(alertType).toUpperCase().includes('FRAUD');
   const isBoth = String(alertType).toUpperCase().includes('FRAUD') && String(alertType).toUpperCase().includes('AML');
@@ -432,8 +453,8 @@ async function openAccountDetailModal(accountId, alertType, uploadBatchId) {
         return `
           <div style="display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end">
             <div style="display:flex;align-items:flex-end;gap:4px">
-              <div title="Masuk: ${rupiah(p.in_amount)}" style="width:18px;height:${inH}px;background:#38bdf8;border-radius:4px 4px 0 0;transition:height 0.3s"></div>
-              <div title="Keluar: ${rupiah(p.out_amount)}" style="width:18px;height:${outH}px;background:#f87171;border-radius:4px 4px 0 0;transition:height 0.3s"></div>
+              <div title="Masuk: ${rupiah(p.in_amount)}" style="width:18px;height:${inH}px;background:var(--accent-soft);border-radius:4px 4px 0 0;transition:height 0.3s"></div>
+              <div title="Keluar: ${rupiah(p.out_amount)}" style="width:18px;height:${outH}px;background:var(--red);border-radius:4px 4px 0 0;transition:height 0.3s"></div>
             </div>
             <span style="font-size:9px;color:var(--muted);white-space:nowrap">${escapeHtml(p.period)}</span>
           </div>
@@ -449,9 +470,9 @@ async function openAccountDetailModal(accountId, alertType, uploadBatchId) {
       const totalCnt = Math.max(1, normCnt + suspCnt);
       normSuspMeter.innerHTML = `
         <div style="display:flex;justify-content:space-between"><span>Normal:</span><strong>${normCnt} tx (${((normCnt/totalCnt)*100).toFixed(1)}%)</strong></div>
-        <div style="height:6px;background:#26344a;border-radius:4px;overflow:hidden"><div style="height:100%;width:${(normCnt/totalCnt)*100}%;background:var(--green)"></div></div>
+        <div style="height:6px;background:var(--bg-secondary);border-radius:4px;overflow:hidden"><div style="height:100%;width:${(normCnt/totalCnt)*100}%;background:var(--green)"></div></div>
         <div style="display:flex;justify-content:space-between;margin-top:4px"><span style="color:var(--red)">Suspicious:</span><strong style="color:var(--red)">${suspCnt} tx (${((suspCnt/totalCnt)*100).toFixed(1)}%)</strong></div>
-        <div style="height:6px;background:#26344a;border-radius:4px;overflow:hidden"><div style="height:100%;width:${(suspCnt/totalCnt)*100}%;background:var(--red)"></div></div>
+        <div style="height:6px;background:var(--bg-secondary);border-radius:4px;overflow:hidden"><div style="height:100%;width:${(suspCnt/totalCnt)*100}%;background:var(--red)"></div></div>
       `;
     }
 
@@ -514,7 +535,7 @@ async function openAccountDetailModal(accountId, alertType, uploadBatchId) {
     if (txBody) {
       if (txList.length) {
         txBody.innerHTML = txList.map(t => `
-          <tr style="border-bottom:1px solid #1e293b">
+          <tr style="border-bottom:1px solid var(--border-subtle)">
             <td style="padding:6px 8px;font-family:monospace;color:var(--cyan)">${escapeHtml(t.transaction_id || '—')}</td>
             <td style="padding:6px 8px;color:var(--muted)">${escapeHtml(t.value_datetime_utc || '—')}</td>
             <td style="padding:6px 8px;text-align:center">
@@ -547,9 +568,29 @@ async function openAccountDetailModal(accountId, alertType, uploadBatchId) {
   }
 }
 
+async function createCaseFromAlert() {
+  const button = $('#createCaseFromAlertBtn');
+  if (!activeCaseContext || !button) return;
+
+  button.disabled = true;
+  try {
+    const result = await API.postJson('/api/cases', activeCaseContext);
+    button.textContent = 'Kasus Dibuat';
+    if (typeof toast === 'function') {
+      toast(`Kasus ${result.case_id} berhasil dibuat dan ditautkan ke alert ${result.alert_id}.`, 'ok');
+    }
+  } catch (err) {
+    button.disabled = false;
+    if (typeof toast === 'function') {
+      toast(err?.error || err?.message || 'Gagal membuat kasus dari alert.', 'err');
+    }
+  }
+}
+
 function closeAccountDetailModal() {
   const backdrop = $('#accountDetailBackdrop');
   if (backdrop) backdrop.style.display = 'none';
+  activeCaseContext = null;
 }
 
 window.openAccountDetailModal = openAccountDetailModal;

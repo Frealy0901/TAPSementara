@@ -1,6 +1,6 @@
 /**
  * FCIP Data Operations & Multi-Dataset Upload Stylesheet
- * V-TEKI Inspired Minimalist Styling: deep navy #061B29, dark navy #081F2D, hairline borders
+ * V-TEKI Inspired Styling: white surfaces, deep navy typography, restrained accents
  */
 
 .header-status-group {
@@ -116,9 +116,9 @@
   text-transform: uppercase;
   padding: 2px 6px;
   border-radius: 2px;
-  background: rgba(199, 93, 93, 0.12);
+  background: var(--red-bg);
   color: var(--red);
-  border: 1px solid rgba(199, 93, 93, 0.25);
+  border: 1px solid var(--red-border);
 }
 
 .fraud-info-card h3 {
@@ -200,7 +200,7 @@
 
 .dropzone-box:hover, .dropzone-box.dragover {
   border-color: var(--accent);
-  background: rgba(12, 38, 54, 0.4);
+  background: var(--accent-bg);
 }
 
 .dropzone-inner .dropzone-icon {
@@ -424,18 +424,18 @@
 }
 
 .rel-item.ok {
-  border-color: rgba(95, 167, 119, 0.3);
-  background: rgba(95, 167, 119, 0.08);
+  border-color: var(--green-border);
+  background: var(--green-bg);
 }
 
 .rel-item.warn {
-  border-color: rgba(201, 151, 59, 0.3);
-  background: rgba(201, 151, 59, 0.08);
+  border-color: var(--amber-border);
+  background: var(--amber-bg);
 }
 
 .rel-item.error {
-  border-color: rgba(199, 93, 93, 0.3);
-  background: rgba(199, 93, 93, 0.08);
+  border-color: var(--red-border);
+  background: var(--red-bg);
 }
 
 .rel-icon {
@@ -478,9 +478,9 @@
   text-transform: uppercase;
   padding: 3px 8px;
   border-radius: 2px;
-  background: rgba(56, 189, 248, 0.15);
+  background: var(--accent-bg);
   color: var(--accent);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  border: 1px solid var(--border-active);
 }
 
 .unified-banner {
@@ -529,21 +529,21 @@
 }
 
 .validation-msg-box.warning {
-  background: rgba(201, 151, 59, 0.12);
-  border: 1px solid rgba(201, 151, 59, 0.35);
-  color: #fbbf24;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
 }
 
 .validation-msg-box.error {
-  background: rgba(199, 93, 93, 0.12);
-  border: 1px solid rgba(199, 93, 93, 0.35);
-  color: #f87171;
+  background: var(--red-bg);
+  border: 1px solid var(--red-border);
+  color: var(--red);
 }
 
 .validation-msg-box.info {
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  color: #38bdf8;
+  background: var(--accent-bg);
+  border: 1px solid var(--border-active);
+  color: var(--accent);
 }
 
 /* REAL-TIME PROGRESS & STAGES */
@@ -585,13 +585,13 @@
 
 .stage-item.in-progress {
   color: var(--accent);
-  background: rgba(56, 189, 248, 0.12);
+  background: var(--accent-bg);
   font-weight: 600;
 }
 
 .stage-item.completed {
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.1);
+  color: var(--green);
+  background: var(--green-bg);
 }
 
 .stage-dot {
@@ -609,14 +609,14 @@
 
 .stage-item.in-progress .stage-dot {
   background: var(--accent);
-  color: #061B29;
+  color: #FFFFFF;
   border-color: var(--accent);
 }
 
 .stage-item.completed .stage-dot {
-  background: #4ade80;
-  color: #061B29;
-  border-color: #4ade80;
+  background: var(--green);
+  color: #FFFFFF;
+  border-color: var(--green);
 }
 
 /* STAGED FILES TABLE */
@@ -655,12 +655,12 @@
   text-transform: uppercase;
 }
 
-.badge-detected.customer { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
-.badge-detected.account { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
-.badge-detected.device { background: rgba(20, 184, 166, 0.15); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.3); }
-.badge-detected.merchant { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-.badge-detected.transaction { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
-.badge-detected.unknown { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+.badge-detected.customer,
+.badge-detected.account,
+.badge-detected.device { background: var(--accent-bg); color: var(--accent); border: 1px solid var(--border-active); }
+.badge-detected.merchant { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-border); }
+.badge-detected.transaction { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); }
+.badge-detected.unknown { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
 
 .badge-valid-col {
   display: inline-block;
@@ -669,8 +669,8 @@
   font-size: 9px;
   font-weight: 600;
 }
-.badge-valid-col.ok { background: rgba(74, 222, 128, 0.12); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.25); }
-.badge-valid-col.err { background: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.25); }
+.badge-valid-col.ok { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); }
+.badge-valid-col.err { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
 
 /* RELATIONAL CHECKLIST UNIFIED */
 .relational-checklist-unified {
@@ -759,15 +759,15 @@
 }
 
 .badge-pipe.fraud {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px solid var(--red-border);
 }
 
 .badge-pipe.aml {
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid var(--border-active);
 }
 
 .pipe-stat-body {
