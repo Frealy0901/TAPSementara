@@ -10,17 +10,36 @@
   <link rel="stylesheet" href="/static/css/global.css">
   <link rel="stylesheet" href="/static/css/dataset-selector.css">
   {% block extra_css %}{% endblock %}
+  <style>
+    /* Anti-flash RBAC sidebar filtering before JS DOMContentLoaded */
+    .sidebar .nav-item[data-roles] { display: none; }
+    html[data-fcip-role="admin"] .sidebar .nav-item[data-roles] { display: flex; }
+    html[data-fcip-role="analyst"] .sidebar .nav-item[data-roles*="analyst"] { display: flex; }
+    html[data-fcip-role="investigator"] .sidebar .nav-item[data-roles*="investigator"] { display: flex; }
+    html[data-fcip-role="supervisor"] .sidebar .nav-item[data-roles*="supervisor"] { display: flex; }
+    html[data-fcip-role="auditor"] .sidebar .nav-item[data-roles*="auditor"] { display: flex; }
+  </style>
   <script>
     (function() {
       try {
+        var isLoggedOut = localStorage.getItem('fcip_logged_out') === '1' || sessionStorage.getItem('fcip_logged_out') === '1';
         var token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
-        var user = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
-        if (token && user) {
+        var userRaw = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
+        if (token && userRaw && !isLoggedOut) {
+          var parsedUser = JSON.parse(userRaw);
+          var role = String((parsedUser && parsedUser.role) || 'analyst').trim().toLowerCase();
+          var knownRoles = { admin: 1, analyst: 1, investigator: 1, supervisor: 1, auditor: 1 };
+          if (!knownRoles[role]) role = 'analyst';
           document.documentElement.classList.add('fcip-auth-ready');
+          document.documentElement.setAttribute('data-fcip-role', role);
         } else {
           document.documentElement.classList.add('fcip-auth-guest');
+          document.documentElement.removeAttribute('data-fcip-role');
         }
-      } catch(e) {}
+      } catch(e) {
+        document.documentElement.classList.add('fcip-auth-guest');
+        document.documentElement.removeAttribute('data-fcip-role');
+      }
     })();
   </script>
 </head>
@@ -174,9 +193,10 @@
 
 <div class="app-shell" id="appShell">
   <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
-    <div class="brand">
-      <div class="brand-mark">FCIP</div>
-      <div class="brand-name">FINANCIAL CRIME<small>INTELLIGENCE PLATFORM</small></div>
+    <div class="brand" style="justify-content:center;padding:4px 8px 16px">
+      <a href="/dashboard" aria-label="V-TEKI Home" style="display:inline-flex;align-items:center;justify-content:center;width:100%;text-decoration:none">
+        <img src="/static/assets/v-teki-logo.png?v=2" alt="V-TEKI IT &amp; Business Consulting" style="max-height:76px;width:auto;max-width:100%;object-fit:contain;display:block;mix-blend-mode:multiply">
+      </a>
     </div>
 
     <div class="nav-group">
@@ -207,23 +227,46 @@
 
     <div class="sidebar-spacer"></div>
 
-    <div class="environment">
-      <div class="env-label">Active Environment</div>
-      <div class="env-title" id="sidebarEnvTitle">NusantaraPay · LIVE</div>
-      <div class="env-live" id="sidebarAuthMode">Financial Intel Active</div>
-    </div>
-
     <div class="profile">
       <div style="display:flex;align-items:center;gap:10px">
-        <div class="avatar" id="sidebarAvatar">AD</div>
+        <div class="avatar" id="sidebarAvatar">FC</div>
         <div>
-          <strong id="sidebarUserName">Administrator</strong>
-          <small id="sidebarUserRole" style="color:var(--accent)">Role: Admin</small>
+          <strong id="sidebarUserName">Pengguna FCIP</strong>
+          <small id="sidebarUserRole" style="color:var(--accent)">Role: —</small>
         </div>
       </div>
       <button type="button" class="btn ghost small" id="sidebarLogoutBtn" title="Keluar dari sesi" style="font-size:10px;padding:3px 8px;color:var(--red);border:1px solid var(--red-border);background:var(--red-bg)">Keluar</button>
     </div>
   </aside>
+  <script>
+    (function() {
+      try {
+        var isLoggedOut = localStorage.getItem('fcip_logged_out') === '1' || sessionStorage.getItem('fcip_logged_out') === '1';
+        if (isLoggedOut) return;
+        var userRaw = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
+        if (!userRaw) return;
+        var u = JSON.parse(userRaw);
+        var role = String((u && u.role) || 'analyst').trim().toLowerCase();
+        var roleLabels = {
+          admin: 'Administrator',
+          analyst: 'AML Analyst',
+          investigator: 'AML Investigator',
+          supervisor: 'AML Supervisor',
+          auditor: 'Compliance Auditor'
+        };
+        var label = roleLabels[role] || roleLabels.analyst;
+        var displayName = (u && (u.full_name || u.name)) || label;
+        var nameEl = document.getElementById('sidebarUserName');
+        var roleEl = document.getElementById('sidebarUserRole');
+        var avatarEl = document.getElementById('sidebarAvatar');
+        if (nameEl) nameEl.textContent = displayName;
+        if (roleEl) roleEl.textContent = 'Role: ' + label;
+        if (avatarEl) {
+          avatarEl.textContent = String(displayName).split(' ').map(function(w) { return w[0] || ''; }).slice(0, 2).join('').toUpperCase() || 'FC';
+        }
+      } catch(e) {}
+    })();
+  </script>
 
   <div class="main-shell">
     <header class="topbar">
@@ -246,10 +289,6 @@
           </select>
         </div>
 
-        <label class="global-search" aria-label="Cari alert, kasus, atau subjek">
-          <span>⌕</span>
-          <input id="globalSearch" type="search" placeholder="Search accounts, entities...">
-        </label>
         <button class="icon-btn" id="notificationButton" aria-label="Notifikasi">
           <span>◎</span><span class="notify-dot"></span>
         </button>

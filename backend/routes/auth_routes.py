@@ -252,3 +252,49 @@ def api_audit_logs():
             return jsonify({"ok": False, "error": str(exc)}), 500
 
     return jsonify({"ok": True, "logs": logs})
+
+
+@auth_bp.post("/api/admin/users/<user_id>/role")
+@require_roles("admin")
+def api_admin_update_user_role(user_id):
+    """Enables Administrator to change an existing user's role."""
+    body = request.get_json(silent=True) or {}
+    new_role = str(body.get("role", "")).strip().lower()
+    if not new_role:
+        return jsonify({"ok": False, "error": "Peran baru diperlukan."}), 400
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database tidak tersedia."}), 503
+    try:
+        with get_db_cursor(commit=True) as cur:
+            cur.execute("UPDATE users SET role = %s WHERE user_id = %s", (new_role, user_id))
+            admin_user = get_current_user()
+            cur.execute(
+                "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
+                (admin_user.get("name") if admin_user else "Admin", "User Role Change", f"User {user_id} -> {new_role}", "Success")
+            )
+        return jsonify({"ok": True, "message": f"Peran pengguna berhasil diubah menjadi {new_role}."})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@auth_bp.post("/api/admin/users/<user_id>/status")
+@require_roles("admin")
+def api_admin_update_user_status(user_id):
+    """Enables Administrator to change an existing user's account status."""
+    body = request.get_json(silent=True) or {}
+    new_status = str(body.get("status", "")).strip()
+    if not new_status:
+        return jsonify({"ok": False, "error": "Status baru diperlukan."}), 400
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database tidak tersedia."}), 503
+    try:
+        with get_db_cursor(commit=True) as cur:
+            cur.execute("UPDATE users SET status = %s WHERE user_id = %s", (new_status, user_id))
+            admin_user = get_current_user()
+            cur.execute(
+                "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
+                (admin_user.get("name") if admin_user else "Admin", "User Status Change", f"User {user_id} -> {new_status}", "Success")
+            )
+        return jsonify({"ok": True, "message": f"Status pengguna berhasil diubah menjadi {new_status}."})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500

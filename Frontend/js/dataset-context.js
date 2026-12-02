@@ -310,25 +310,42 @@ const FCIP_DATASET = (function() {
     }
   }
 
+  function parseAlertSelectorValue(val) {
+    const raw = String(val || '').trim();
+    if (!raw || raw === 'ALL') {
+      return { upload_id: 'ALL', dataset_type: '' };
+    }
+    if (raw.includes('::')) {
+      const idx = raw.indexOf('::');
+      return {
+        dataset_type: raw.slice(0, idx).toUpperCase(),
+        upload_id: raw.slice(idx + 2)
+      };
+    }
+    return { upload_id: raw, dataset_type: '' };
+  }
+
   function renderSingleSelectorWidget(container, onSelect) {
     if (!container) return;
 
-    // Filter max 5 latest COMPLETED for Fraud and AML
-    const completedFraud = fraudDatasets.filter(d => d.processing_status === 'COMPLETED').slice(0, 5);
-    const completedAml = amlDatasets.filter(d => d.processing_status === 'COMPLETED').slice(0, 5);
+    // Show ALL active COMPLETED datasets (not truncated to 5)
+    const completedFraud = fraudDatasets.filter(d => d.processing_status === 'COMPLETED');
+    const completedAml = amlDatasets.filter(d => d.processing_status === 'COMPLETED');
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlUploadId = (urlParams.get('upload_id') || '').trim();
+    const urlType = (urlParams.get('type') || '').trim().toUpperCase();
 
     let initialSelectedId = 'ALL';
     let initialType = '';
     let initialRows = '—';
     let initialDate = '—';
 
-    // Build Fraud options
+    // Build Fraud options with composite value to avoid DUAL batch collision
     const fraudOptions = completedFraud.map(item => {
       let isSel = '';
-      if (urlUploadId && item.upload_id === urlUploadId) {
+      const shouldSelectFraud = urlUploadId && item.upload_id === urlUploadId && (urlType === 'FRAUD' || (!urlType && !completedAml.some(a => a.upload_id === urlUploadId)));
+      if (shouldSelectFraud) {
         isSel = 'selected';
         initialSelectedId = item.upload_id;
         initialType = 'FRAUD';
@@ -337,13 +354,15 @@ const FCIP_DATASET = (function() {
       }
       const isLatest = item.is_latest ? ' [LATEST]' : '';
       const isNew = item.is_new ? ' [NEW]' : '';
-      return `<option value="${escapeHtml(item.upload_id)}" data-type="FRAUD" data-rows="${item.total_rows || 0}" data-date="${escapeHtml(item.upload_date || '')}" ${isSel}>${escapeHtml(item.dataset_name || item.upload_id)} · ${item.total_rows || 0} tx (${escapeHtml(item.upload_date || '')})${isLatest}${isNew}</option>`;
+      const optVal = `FRAUD::${item.upload_id}`;
+      return `<option value="${escapeHtml(optVal)}" data-upload-id="${escapeHtml(item.upload_id)}" data-type="FRAUD" data-rows="${item.total_rows || 0}" data-date="${escapeHtml(item.upload_date || '')}" ${isSel}>${escapeHtml(item.dataset_name || item.upload_id)} · ${item.total_rows || 0} tx (${escapeHtml(item.upload_date || '')})${isLatest}${isNew}</option>`;
     }).join('');
 
-    // Build AML options
+    // Build AML options with composite value to avoid DUAL batch collision
     const amlOptions = completedAml.map(item => {
       let isSel = '';
-      if (urlUploadId && item.upload_id === urlUploadId) {
+      const shouldSelectAml = urlUploadId && item.upload_id === urlUploadId && (urlType === 'AML' || (!urlType && initialSelectedId === 'ALL'));
+      if (shouldSelectAml) {
         isSel = 'selected';
         initialSelectedId = item.upload_id;
         initialType = 'AML';
@@ -352,7 +371,8 @@ const FCIP_DATASET = (function() {
       }
       const isLatest = item.is_latest ? ' [LATEST]' : '';
       const isNew = item.is_new ? ' [NEW]' : '';
-      return `<option value="${escapeHtml(item.upload_id)}" data-type="AML" data-rows="${item.total_rows || 0}" data-date="${escapeHtml(item.upload_date || '')}" ${isSel}>${escapeHtml(item.dataset_name || item.upload_id)} · ${item.total_rows || 0} tx (${escapeHtml(item.upload_date || '')})${isLatest}${isNew}</option>`;
+      const optVal = `AML::${item.upload_id}`;
+      return `<option value="${escapeHtml(optVal)}" data-upload-id="${escapeHtml(item.upload_id)}" data-type="AML" data-rows="${item.total_rows || 0}" data-date="${escapeHtml(item.upload_date || '')}" ${isSel}>${escapeHtml(item.dataset_name || item.upload_id)} · ${item.total_rows || 0} tx (${escapeHtml(item.upload_date || '')})${isLatest}${isNew}</option>`;
     }).join('');
 
     const isAllSelected = initialSelectedId === 'ALL' ? 'selected' : '';
@@ -364,7 +384,7 @@ const FCIP_DATASET = (function() {
             <span class="single-card-icon">📁</span>
             <div>
               <div class="single-card-title">Dataset Selector</div>
-              <div class="single-card-subtitle">Pilih dataset aktif untuk menyaring antrean alert atau tampilkan seluruh dataset (All Datasets).</div>
+              <div class="single-card-subtitle">Pilih dataset Fraud atau AML secara spesifik, atau tampilkan seluruh dataset (All Datasets).</div>
             </div>
           </div>
           <div class="single-card-badge-row">
@@ -378,7 +398,7 @@ const FCIP_DATASET = (function() {
           <div class="single-select-control-row">
             <label for="alertDatasetSelector" class="single-select-label">Pilih Dataset Aktif:</label>
             <select class="single-dataset-select" id="alertDatasetSelector">
-              <option value="ALL" ${isAllSelected}>🌐 All Datasets (Tampilkan Seluruh Dataset)</option>
+              <option value="ALL" data-upload-id="ALL" data-type="" ${isAllSelected}>🌐 All Datasets (Tampilkan Seluruh Dataset)</option>
               <optgroup label="🔴 Fraud Datasets (COMPLETED)">
                 ${fraudOptions || '<option disabled>(Belum ada Fraud Dataset COMPLETED)</option>'}
               </optgroup>
@@ -420,8 +440,10 @@ const FCIP_DATASET = (function() {
     if (sel) {
       sel.onchange = (e) => {
         const val = e.target.value;
+        const parsed = parseAlertSelectorValue(val);
         const opt = e.target.selectedOptions[0];
-        const dType = opt ? (opt.getAttribute('data-type') || '') : '';
+        const rawUploadId = (opt && opt.getAttribute('data-upload-id')) || parsed.upload_id;
+        const dType = ((opt && opt.getAttribute('data-type')) || parsed.dataset_type || '').toUpperCase();
         const dRows = opt ? (opt.getAttribute('data-rows') || '—') : '—';
         const dDate = opt ? (opt.getAttribute('data-date') || '—') : '—';
 
@@ -431,7 +453,7 @@ const FCIP_DATASET = (function() {
         const dateEl = container.querySelector('#singleMetaDate');
         const pillEl = container.querySelector('#singleSelectorStatusPill');
 
-        if (val === 'ALL' || !val) {
+        if (rawUploadId === 'ALL' || !rawUploadId) {
           if (catEl) catEl.textContent = 'Semua Kategori (Fraud & AML)';
           if (idEl) idEl.textContent = 'ALL (Semua Batch)';
           if (rowsEl) rowsEl.textContent = '—';
@@ -439,17 +461,17 @@ const FCIP_DATASET = (function() {
           if (pillEl) { pillEl.textContent = 'ALL DATASETS'; pillEl.className = 'gds-status-pill completed'; }
         } else {
           if (catEl) catEl.textContent = dType === 'FRAUD' ? '🔴 Fraud Dataset' : '⚖️ AML Dataset';
-          if (idEl) idEl.textContent = val;
+          if (idEl) idEl.textContent = rawUploadId;
           if (rowsEl) rowsEl.textContent = dRows !== '—' ? `${new Intl.NumberFormat('id-ID').format(dRows)} tx` : '—';
           if (dateEl) dateEl.textContent = dDate;
           if (pillEl) { pillEl.textContent = `● ${dType} SELECTED`; pillEl.className = 'gds-status-pill completed'; }
         }
 
         window.dispatchEvent(new CustomEvent('fcip:alert-dataset-changed', {
-          detail: { upload_id: val, dataset_type: dType }
+          detail: { upload_id: rawUploadId, dataset_type: dType, value: val }
         }));
         if (typeof onSelect === 'function') {
-          onSelect({ upload_id: val, dataset_type: dType });
+          onSelect({ upload_id: rawUploadId, dataset_type: dType, value: val });
         }
       };
     }
@@ -497,6 +519,7 @@ const FCIP_DATASET = (function() {
     renderDualSelectorWidget,
     renderSingleSelectorWidget,
     renderAppropriateWidget,
+    parseAlertSelectorValue,
 
     getFraudDatasets() { return fraudDatasets; },
     getAmlDatasets() { return amlDatasets; },

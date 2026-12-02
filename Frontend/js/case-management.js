@@ -7,6 +7,139 @@
 let dbCases = [];
 let casePage = 0;
 const casePageSize = 10;
+let activeModalCaseState = null;
+
+function getSessionUserInfo() {
+  try {
+    if (typeof FCIP_GLOBAL !== 'undefined') {
+      const stored = FCIP_GLOBAL.getStoredAuth();
+      if (stored && stored.user) return stored.user;
+    }
+    const raw = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return null;
+}
+
+function getSessionActorName() {
+  const user = getSessionUserInfo();
+  if (!user) return '';
+  return String(user.name || user.full_name || user.email || '').trim();
+}
+
+function ensureSelectValue(selectEl, val, fallbackVal = '') {
+  if (!selectEl) return;
+  const target = (val || fallbackVal || '').trim();
+  if (!target) return;
+  const exists = Array.from(selectEl.options).some(opt => opt.value === target);
+  if (!exists) {
+    const opt = document.createElement('option');
+    opt.value = target;
+    opt.textContent = target;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = target;
+}
+
+function showCaseConflictAlert(message, type = 'error', allowTakeover = false, onTakeoverClick = null) {
+  const box = $('#caseEditConflictAlert');
+  if (!box) return;
+  if (!message) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = 'block';
+  box.style.background = type === 'warning' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)';
+  box.style.border = type === 'warning' ? '1px solid rgba(245, 158, 11, 0.45)' : '1px solid rgba(239, 68, 68, 0.45)';
+  box.style.color = type === 'warning' ? 'var(--amber)' : 'var(--red)';
+  box.innerHTML = `<div>${escapeHtml(message)}</div>` + (
+    allowTakeover
+      ? `<div style="margin-top:8px"><button type="button" class="btn secondary small" id="caseTakeoverUnlockBtn">Ambil Alih Penugasan</button></div>`
+      : ''
+  );
+  if (allowTakeover) {
+    $('#caseTakeoverUnlockBtn')?.addEventListener('click', () => {
+      if (typeof onTakeoverClick === 'function') {
+        onTakeoverClick();
+      } else if (activeModalCaseState) {
+        activeModalCaseState.forceTakeover = true;
+        handleCaseFormSubmit({ preventDefault: () => {} });
+      }
+    });
+  }
+}
+
+function applyCaseModalPermissions() {
+  if (!activeModalCaseState) return;
+  const user = getSessionUserInfo();
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  const sessionActor = getSessionActorName();
+  const existingAssignee = String(activeModalCaseState.existingAssignee || 'Unassigned').trim();
+  const caseStatus = String(activeModalCaseState.caseStatus || 'OPEN').trim().toUpperCase();
+
+  const isAuditor = userRole === 'auditor';
+  const isPrivileged = userRole === 'admin' || userRole === 'supervisor';
+  const isClosed = caseStatus === 'CLOSED';
+  const isAssigned = Boolean(existingAssignee && !['unassigned', 'none', 'null', ''].includes(existingAssignee.toLowerCase()));
+  const isOwnedByOther = Boolean(isAssigned && (!sessionActor || existingAssignee.toLowerCase() !== sessionActor.toLowerCase()));
+  const isReadOnly = isAuditor || (isOwnedByOther && !isClosed && !activeModalCaseState.forceTakeover);
+
+  ['#editCaseStatus', '#editCasePriority', '#editCaseDisposition', '#editCaseNotes'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.disabled = isReadOnly;
+  });
+  const assigneeEl = $('#editCaseAssignee');
+  if (assigneeEl) {
+    assigneeEl.disabled = true;
+    ensureSelectValue(assigneeEl, isReadOnly ? (existingAssignee || 'Unassigned') : (sessionActor || existingAssignee || 'Unassigned'));
+  }
+
+  const saveBtn = $('#saveCaseModalBtn');
+  if (saveBtn) saveBtn.style.display = isReadOnly ? 'none' : '';
+
+  const releaseBtn = $('#releaseCaseBtn');
+  if (releaseBtn) {
+    const canRelease = !isAuditor && !isClosed && isAssigned && (!isOwnedByOther || isPrivileged);
+    releaseBtn.style.display = canRelease ? '' : 'none';
+  }
+
+  const releaseBox = $('#caseReleaseBox');
+  if (releaseBox && (!releaseBtn || releaseBtn.style.display === 'none')) {
+    releaseBox.style.display = 'none';
+  }
+
+  const assigneeHint = $('#editCaseAssigneeHint');
+  if (assigneeHint) {
+    if (isAuditor) {
+      assigneeHint.textContent = 'Mode Read-Only: Auditor hanya dapat melihat detail kasus.';
+    } else if (isReadOnly && isOwnedByOther) {
+      assigneeHint.textContent = `Terkunci ke penyidik aktif (${existingAssignee}) — Mode Read-Only.`;
+    } else if (sessionActor) {
+      const prevOwner = (isOwnedByOther && isClosed) ? ` (Penyidik sebelumnya: ${existingAssignee})` : (activeModalCaseState.forceTakeover && isOwnedByOther ? ` (Mengambil alih dari: ${existingAssignee})` : '');
+      assigneeHint.textContent = `Terkunci ke sesi aktif (${sessionActor})${prevOwner}. Semua perubahan & alert terkait otomatis di-assign ke Anda.`;
+    } else {
+      assigneeHint.textContent = 'Penyelidik dikunci ke sesi login aktif saat menyimpan perubahan.';
+    }
+  }
+
+  if (isAuditor) {
+    showCaseConflictAlert('Mode Read-Only: Akun Auditor tidak diperbolehkan mengubah atau melepas kasus.', 'warning');
+  } else if (isReadOnly && isOwnedByOther) {
+    const msg = isPrivileged
+      ? `Mode Read-Only: Kasus ini sedang ditugaskan ke '${existingAssignee}'. Form dikunci untuk mencegah tabrakan. Klik 'Ambil Alih Penugasan' untuk mengedit, atau 'Lepas Kasus ke Antrean' di bawah.`
+      : `Mode Read-Only: Kasus ini sedang ditangani oleh '${existingAssignee}'. Anda hanya dapat melihat detail tanpa mengubah agar tidak bertabrakan.`;
+    showCaseConflictAlert(msg, 'warning', isPrivileged, () => {
+      if (activeModalCaseState) {
+        activeModalCaseState.forceTakeover = true;
+        applyCaseModalPermissions();
+        showCaseConflictAlert(`Mode ambil alih aktif (mengambil dari '${existingAssignee}'). Klik Simpan Perubahan ke MariaDB untuk mengonfirmasi.`, 'warning');
+      }
+    });
+  } else if (!activeModalCaseState.forceTakeover) {
+    showCaseConflictAlert('');
+  }
+}
 
 function formatRupiah(val) {
   return new Intl.NumberFormat('id-ID', {
@@ -19,7 +152,7 @@ function formatRupiah(val) {
 async function loadCasesFromApi() {
   const tbody = $('#caseTableBody');
   if (tbody && !dbCases.length) {
-    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;color:var(--cyan)">⏳ Memuat kasus investigasi dari MariaDB...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--cyan)">⏳ Memuat kasus investigasi dari MariaDB...</td></tr>';
   }
 
   try {
@@ -47,7 +180,6 @@ async function loadCasesFromApi() {
 
       const elExp = $('#caseStatExposure');
       if (elExp) elExp.textContent = formatRupiah(stats.total_exposure || dbCases.reduce((acc, c) => acc + (Number(c.exposure) || 0), 0));
-
     }
   } catch (err) {
     console.warn('Failed to load cases from API:', err);
@@ -61,15 +193,29 @@ function getFilteredCases() {
   const riskFilter = ($('#caseRiskFilter')?.value || '').trim().toUpperCase();
   const statusFilter = ($('#caseStatusFilter')?.value || '').trim().toUpperCase();
   const assigneeFilter = ($('#caseAssigneeFilter')?.value || '').trim().toLowerCase();
+  const detFilter = ($('#caseDetectionFilter')?.value || '').trim().toUpperCase();
 
   return dbCases.filter(c => {
-    const hay = `${c.case_id || ''} ${c.subject || ''} ${c.account_id || ''} ${c.alert_id || ''} ${c.case_type || ''} ${c.notes || ''}`.toLowerCase();
+    const detVal = (c.detection_type || (String(c.case_type || '').toUpperCase().includes('FRAUD') ? 'FRAUD' : 'AML')).toUpperCase();
+    const hay = `${c.case_id || ''} ${c.subject || ''} ${c.account_id || ''} ${c.alert_id || ''} ${c.case_type || ''} ${detVal} ${c.notes || ''}`.toLowerCase();
     const matchQ = !q || hay.includes(q);
     const matchRisk = !riskFilter || (c.risk || '').toUpperCase() === riskFilter;
     const matchStatus = !statusFilter || (c.status || '').toUpperCase() === statusFilter;
     const matchAssignee = !assigneeFilter || (c.assignee || '').toLowerCase().includes(assigneeFilter);
-    return matchQ && matchRisk && matchStatus && matchAssignee;
+    const matchDet = !detFilter || detVal === detFilter;
+    return matchQ && matchRisk && matchStatus && matchAssignee && matchDet;
   });
+}
+
+function detectionBadgeHtml(detType) {
+  const dt = String(detType || 'AML').toUpperCase();
+  if (dt.includes('FRAUD') && dt.includes('AML')) {
+    return '<span class="tag amber" style="font-size:10px;font-weight:700">FRAUD &amp; AML</span>';
+  }
+  if (dt.includes('FRAUD')) {
+    return '<span class="tag red" style="font-size:10px;font-weight:700">FRAUD</span>';
+  }
+  return '<span class="tag cyan" style="font-size:10px;font-weight:700">AML</span>';
 }
 
 function renderCases() {
@@ -78,31 +224,32 @@ function renderCases() {
 
   const filtered = getFilteredCases();
   const total = filtered.length;
-  const navCaseCount = $('#navCaseCount');
-  if (navCaseCount) navCaseCount.textContent = new Intl.NumberFormat('id-ID').format(total);
   const start = casePage * casePageSize;
   const pageItems = filtered.slice(start, start + casePageSize);
 
   if (pageItems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;color:var(--text-muted)">Tidak ada kasus investigasi yang sesuai dengan kriteria filter.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--text-muted)">Tidak ada kasus investigasi yang sesuai dengan kriteria filter. Klik <strong>+ Create Case</strong> dari halaman investigasi akun di Alert Queue untuk membuat kasus baru.</td></tr>';
   } else {
     tbody.innerHTML = pageItems.map(c => {
-      const risk = (c.risk || 'MEDIUM').toUpperCase();
+      const risk = (c.priority || c.risk || 'MEDIUM').toUpperCase();
       const status = (c.status || 'OPEN').toUpperCase();
       const score = Number(c.risk_score || (risk === 'CRITICAL' ? 92 : risk === 'HIGH' ? 78 : risk === 'MEDIUM' ? 55 : 30));
       const scoreColor = score >= 80 ? 'var(--red)' : score >= 60 ? 'var(--amber)' : 'var(--green)';
+      const detType = (c.detection_type || (String(c.case_type || '').toUpperCase().includes('FRAUD') ? 'FRAUD' : 'AML')).toUpperCase();
 
       return `
         <tr>
-          <td><input type="checkbox" class="check case-check" data-id="${escapeHtml(c.case_id)}"></td>
-          <td><strong style="color:var(--cyan);font-family:monospace">${escapeHtml(c.case_id)}</strong></td>
+          <td><a href="#" onclick="event.preventDefault();openCaseModal('${escapeHtml(c.case_id)}')" style="color:var(--accent);font-family:monospace;font-weight:700;text-decoration:none;border-bottom:1px dashed var(--accent)">${escapeHtml(c.case_id)}</a></td>
           <td><span style="font-family:monospace;color:var(--muted);font-size:10px">${escapeHtml(c.alert_id || 'ALR-LINKED')}</span></td>
           <td>
             <strong>${escapeHtml(c.subject || 'Entitas')}</strong><br>
-            <small style="color:var(--cyan);font-family:monospace">${escapeHtml(c.account_id || '—')}</small>
+            <a href="/alerts?account=${encodeURIComponent(c.account_id || '')}" style="color:var(--cyan);font-family:monospace;font-size:11px;text-decoration:none">${escapeHtml(c.account_id || '—')} ↗</a>
           </td>
-          <td>${escapeHtml(c.case_type || 'Suspicious Flow')}</td>
-          <td><strong style="color:${scoreColor}">${score.toFixed(1)}</strong></td>
+          <td>
+            ${detectionBadgeHtml(detType)}<br>
+            <small class="muted" style="font-size:10px">${escapeHtml(c.case_type || 'Suspicious Activity')}</small>
+          </td>
+          <td><strong style="color:${scoreColor}">${score.toFixed(1)}%</strong></td>
           <td><span class="tag ${priorityClass(risk)}">${escapeHtml(risk)}</span></td>
           <td><span class="status ${statusClass(status)}">${escapeHtml(status)}</span></td>
           <td>${escapeHtml(c.assignee || 'Unassigned')}</td>
@@ -121,31 +268,173 @@ function renderCases() {
 
   const countText = $('#caseCountText');
   if (countText) {
-    countText.textContent = `Menampilkan ${pageItems.length} kasus · ${total} total kasus di MariaDB`;
+    countText.textContent = `Menampilkan ${pageItems.length} kasus · ${total} total kasus`;
   }
 }
 
-window.openCaseModal = function(caseId) {
+window.openCaseModal = async function(caseId) {
   const c = dbCases.find(x => x.case_id === caseId);
   if (!c) return;
 
   const backdrop = $('#caseEditBackdrop');
   if (!backdrop) return;
 
+  const detType = (c.detection_type || (String(c.case_type || '').toUpperCase().includes('FRAUD') ? 'FRAUD' : 'AML')).toUpperCase();
+  const detTag = $('#editCaseDetTypeBadge');
+  if (detTag) {
+    detTag.textContent = detType;
+    detTag.className = `tag ${detType.includes('FRAUD') && detType.includes('AML') ? 'amber' : detType.includes('FRAUD') ? 'red' : 'cyan'}`;
+  }
+
+  const existingAssignee = (c.assignee || 'Unassigned').trim();
+  const caseStatus = (c.status || 'OPEN').toUpperCase();
+
+  activeModalCaseState = {
+    caseId: c.case_id,
+    expectedUpdatedAt: c.updated_at || '',
+    existingAssignee,
+    caseStatus,
+    forceTakeover: false
+  };
+  showCaseConflictAlert('');
+  const releaseBox = $('#caseReleaseBox');
+  if (releaseBox) releaseBox.style.display = 'none';
+  const releaseInp = $('#caseReleaseReasonInput');
+  if (releaseInp) releaseInp.value = '';
+
   $('#editCaseId') && ($('#editCaseId').value = c.case_id);
-  $('#editCaseTitle') && ($('#editCaseTitle').textContent = `Kasus: ${c.case_id} · ${c.subject}`);
-  $('#editCaseSubtitle') && ($('#editCaseSubtitle').textContent = `Target: ${c.account_id || 'Akun'} | Eksposur: ${formatRupiah(c.exposure)} | Modus: ${c.case_type}`);
-  $('#editCaseStatus') && ($('#editCaseStatus').value = (c.status || 'OPEN').toUpperCase());
-  $('#editCaseAssignee') && ($('#editCaseAssignee').value = c.assignee || 'Unassigned');
-  $('#editCaseDisposition') && ($('#editCaseDisposition').value = c.disposition || 'Pending Investigation');
+  $('#editCaseTitle') && ($('#editCaseTitle').textContent = `Kasus: ${c.case_id} · ${c.subject || 'Entitas'}`);
+  $('#editCaseSubtitle') && ($('#editCaseSubtitle').textContent = `Target: ${c.account_id || 'Akun'} | Eksposur: ${formatRupiah(c.exposure)} | Modus: ${c.case_type || detType}`);
+  $('#editCaseStatus') && ($('#editCaseStatus').value = caseStatus);
+  $('#editCasePriority') && ($('#editCasePriority').value = (c.priority || c.risk || 'HIGH').toUpperCase());
+
+  ensureSelectValue($('#editCaseDisposition'), c.disposition, 'Pending Investigation');
   $('#editCaseNotes') && ($('#editCaseNotes').value = c.notes || '');
+  applyCaseModalPermissions();
+
+  $('#metaCaseAccount') && ($('#metaCaseAccount').textContent = c.account_id || '—');
+  $('#metaCaseDetection') && ($('#metaCaseDetection').textContent = detType);
+  $('#metaCaseScore') && ($('#metaCaseScore').textContent = `${Number(c.risk_score || 0).toFixed(1)}%`);
+  $('#metaCaseExposure') && ($('#metaCaseExposure').textContent = formatRupiah(c.exposure || 0));
+
+  const invLink = $('#editCaseInvestigateLink');
+  if (invLink) {
+    invLink.href = `/alerts?account=${encodeURIComponent(c.account_id || '')}`;
+    invLink.style.display = c.account_id ? 'inline-flex' : 'none';
+  }
+
+  const alertsWrap = $('#caseLinkedAlertsWrap');
+  const txWrap = $('#caseRelatedTxWrap');
+  if (alertsWrap) alertsWrap.innerHTML = '<div class="muted">Memuat linked alerts...</div>';
+  if (txWrap) txWrap.innerHTML = '<div class="muted">Memuat related transactions...</div>';
 
   backdrop.style.display = 'flex';
+
+  try {
+    const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+    const headers = { 'Accept': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}`, { headers });
+    if (res.ok) {
+      const detail = await res.json();
+      if (detail.case && activeModalCaseState && activeModalCaseState.caseId === caseId) {
+        activeModalCaseState.expectedUpdatedAt = detail.case.updated_at || activeModalCaseState.expectedUpdatedAt;
+        activeModalCaseState.existingAssignee = detail.case.assignee || activeModalCaseState.existingAssignee;
+        activeModalCaseState.caseStatus = (detail.case.status || activeModalCaseState.caseStatus || 'OPEN').toUpperCase();
+        applyCaseModalPermissions();
+      }
+      const linkedAlerts = detail.linked_alerts || [];
+      const relTx = detail.related_transactions || [];
+      $('#caseLinkedAlertsCount') && ($('#caseLinkedAlertsCount').textContent = linkedAlerts.length);
+      $('#caseRelatedTxCount') && ($('#caseRelatedTxCount').textContent = relTx.length);
+
+      if (alertsWrap) {
+        alertsWrap.innerHTML = linkedAlerts.length
+          ? linkedAlerts.map(a => `
+              <div style="display:flex;justify-content:space-between;padding:4px 6px;background:var(--bg-dark);border-radius:2px">
+                <span><strong class="mono">${escapeHtml(a.alert_id)}</strong> · ${escapeHtml(a.alert_type || a.detection_type)}</span>
+                <span style="color:var(--red);font-weight:700">${escapeHtml(a.priority || '')} (${((Number(a.risk_score)||0)<=1?(Number(a.risk_score)||0)*100:(Number(a.risk_score)||0)).toFixed(0)}%)</span>
+              </div>
+            `).join('')
+          : '<div class="muted">Tidak ada alert terkait tercatat.</div>';
+      }
+      if (txWrap) {
+        txWrap.innerHTML = relTx.length
+          ? relTx.map(t => `
+              <div style="display:flex;justify-content:space-between;padding:4px 6px;background:var(--bg-dark);border-radius:2px">
+                <span class="mono">${escapeHtml(t.transaction_id)}</span>
+                <span>${formatRupiah(t.amount_idr || 0)} (${escapeHtml(t.direction || 'OUT')})</span>
+              </div>
+            `).join('')
+          : '<div class="muted">Tidak ada transaksi terkait tercatat.</div>';
+      }
+    }
+  } catch (err) {
+    if (alertsWrap) alertsWrap.innerHTML = '<div class="muted">Gagal memuat alert terkait.</div>';
+    if (txWrap) txWrap.innerHTML = '<div class="muted">Gagal memuat transaksi terkait.</div>';
+  }
 };
 
 function closeCaseModal() {
   const backdrop = $('#caseEditBackdrop');
   if (backdrop) backdrop.style.display = 'none';
+  const releaseBox = $('#caseReleaseBox');
+  if (releaseBox) releaseBox.style.display = 'none';
+  activeModalCaseState = null;
+  showCaseConflictAlert('');
+}
+
+async function handleReleaseCase() {
+  const caseId = $('#editCaseId')?.value;
+  if (!caseId) return;
+
+  const reason = ($('#caseReleaseReasonInput')?.value || '').trim();
+  if (reason.length < 5) {
+    const msg = 'Harap isi alasan pelepasan kasus minimal 5 karakter sebelum mengembalikan ke antrean.';
+    showCaseConflictAlert(msg);
+    $('#caseReleaseReasonInput')?.focus();
+    return toast(msg, 'err');
+  }
+
+  const confirmBtn = $('#confirmReleaseCaseBtn');
+  if (confirmBtn) confirmBtn.disabled = true;
+  try {
+    const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/release`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        reason,
+        expected_updated_at: activeModalCaseState?.expectedUpdatedAt || ''
+      })
+    });
+    const data = await res.json();
+    if (res.status === 409 && data && data.conflict) {
+      showCaseConflictAlert(data.error || 'Terjadi konflik pembaruan saat melepas kasus.');
+      toast(data.error || 'Konflik saat melepas kasus.', 'err');
+      await loadCasesFromApi();
+      await window.openCaseModal(caseId);
+      return;
+    }
+    if (res.ok && data && data.ok) {
+      const synced = Number(data.linked_alerts_released || 0);
+      const syncMsg = synced > 0 ? ` (${synced} alert terkait ikut dikembalikan ke Unassigned)` : '';
+      toast(`Kasus ${caseId} berhasil dilepas ke antrean (Unassigned)${syncMsg}.`, 'ok');
+      closeCaseModal();
+      await loadCasesFromApi();
+    } else {
+      showCaseConflictAlert(data.error || 'Gagal melepas kasus.');
+      toast(data.error || 'Gagal melepas kasus.', 'err');
+    }
+  } catch (err) {
+    toast(`Gagal tersambung ke server: ${err.message}`, 'err');
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
 }
 
 async function handleCaseFormSubmit(e) {
@@ -157,11 +446,34 @@ async function handleCaseFormSubmit(e) {
     return toast('Akses dibatasi: Auditor berstatus Read-Only.', 'err');
   }
 
+  const sessionActor = getSessionActorName();
+  if (!sessionActor) {
+    showCaseConflictAlert('Sesi login tidak terdeteksi. Silakan masuk ulang agar perubahan dapat di-assign dengan benar.');
+    return toast('Sesi login tidak ditemukan.', 'err');
+  }
+
+  const statusVal = ($('#editCaseStatus')?.value || '').toUpperCase();
+  const dispVal = ($('#editCaseDisposition')?.value || '').trim();
+  if (statusVal === 'CLOSED' && (!dispVal || dispVal === 'Pending Investigation' || dispVal === 'Under Review')) {
+    const msg = 'Konflik status & disposisi: Untuk menutup kasus (CLOSED), pilih disposisi akhir (SAR/STR Filed, Confirmed Crime, False Positive, atau No Action).';
+    showCaseConflictAlert(msg);
+    return toast(msg, 'err');
+  }
+  if (statusVal === 'OPEN' && ['SAR/STR Filed', 'Confirmed Crime', 'False Positive', 'No Action'].includes(dispVal)) {
+    const msg = 'Konflik status & disposisi: Disposisi akhir sudah dipilih; ubah status ke IN PROGRESS, ESCALATED, atau CLOSED agar tidak bertabrakan.';
+    showCaseConflictAlert(msg);
+    return toast(msg, 'err');
+  }
+
+  showCaseConflictAlert('');
   const payload = {
-    status: $('#editCaseStatus')?.value,
-    assignee: $('#editCaseAssignee')?.value,
-    disposition: $('#editCaseDisposition')?.value,
-    notes: $('#editCaseNotes')?.value
+    status: statusVal,
+    priority: $('#editCasePriority')?.value,
+    disposition: dispVal,
+    notes: $('#editCaseNotes')?.value,
+    assign_to_current_user: true,
+    expected_updated_at: activeModalCaseState?.expectedUpdatedAt || '',
+    force_takeover: Boolean(activeModalCaseState?.forceTakeover)
   };
 
   try {
@@ -175,11 +487,30 @@ async function handleCaseFormSubmit(e) {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (data && data.ok) {
-      toast(`Kasus ${caseId} berhasil diperbarui di MariaDB!`, 'ok');
+    if (res.status === 409 && data && data.conflict) {
+      if (activeModalCaseState) activeModalCaseState.forceTakeover = false;
+      showCaseConflictAlert(
+        data.error || 'Terjadi konflik perubahan dengan pengguna lain.',
+        'error',
+        Boolean(data.can_takeover)
+      );
+      toast(data.error || 'Konflik perubahan terdeteksi.', 'err');
+      if (data.conflict_type === 'stale_data') {
+        await loadCasesFromApi();
+        await window.openCaseModal(caseId);
+        showCaseConflictAlert(data.error, 'warning');
+      }
+      return;
+    }
+    if (res.ok && data && data.ok) {
+      const assignedTo = data.assignee || sessionActor;
+      const syncedAlerts = Number(data.linked_alerts_updated || 0);
+      const syncMsg = syncedAlerts > 0 ? ` & ${syncedAlerts} alert terkait` : '';
+      toast(`Kasus ${caseId}${syncMsg} berhasil disimpan dan di-assign ke ${assignedTo}!`, 'ok');
       closeCaseModal();
       await loadCasesFromApi();
     } else {
+      showCaseConflictAlert(data.error || 'Gagal memperbarui status kasus.');
       toast(data.error || 'Gagal memperbarui status kasus.', 'err');
     }
   } catch (err) {
@@ -211,52 +542,37 @@ function exportCasesCsv() {
   toast('Data kasus berhasil diekspor ke CSV.', 'ok');
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  loadCasesFromApi();
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadCasesFromApi();
+
+  const deepCaseId = new URLSearchParams(window.location.search).get('case_id');
+  if (deepCaseId) {
+    openCaseModal(deepCaseId);
+  }
 
   $('#caseSearch')?.addEventListener('input', () => { casePage = 0; renderCases(); });
   $('#caseRiskFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
   $('#caseStatusFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
   $('#caseAssigneeFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
+  $('#caseDetectionFilter')?.addEventListener('change', () => { casePage = 0; renderCases(); });
 
-  $('#createCaseBtn')?.addEventListener('click', () => {
-    window.location.href = '/alerts';
-  });
   $('#exportCasesBtn')?.addEventListener('click', exportCasesCsv);
   $('#editCaseForm')?.addEventListener('submit', handleCaseFormSubmit);
+  $('#releaseCaseBtn')?.addEventListener('click', () => {
+    const box = $('#caseReleaseBox');
+    if (!box) return;
+    const nextOpen = box.style.display === 'none' || !box.style.display;
+    box.style.display = nextOpen ? 'block' : 'none';
+    if (nextOpen) $('#caseReleaseReasonInput')?.focus();
+  });
+  $('#cancelReleaseCaseBtn')?.addEventListener('click', () => {
+    const box = $('#caseReleaseBox');
+    if (box) box.style.display = 'none';
+  });
+  $('#confirmReleaseCaseBtn')?.addEventListener('click', handleReleaseCase);
   $('#closeCaseModalBtn')?.addEventListener('click', closeCaseModal);
   $('#cancelCaseModalBtn')?.addEventListener('click', closeCaseModal);
   $('#caseEditBackdrop')?.addEventListener('click', (e) => {
     if (e.target.id === 'caseEditBackdrop') closeCaseModal();
-  });
-
-  // Bulk actions
-  $('#changeCaseStatusBtn')?.addEventListener('click', () => {
-    const checked = Array.from(document.querySelectorAll('.case-check:checked')).map(cb => cb.dataset.id);
-    if (!checked.length) return toast('Pilih minimal satu kasus terlebih dahulu.', 'err');
-    openCaseModal(checked[0]);
-  });
-
-  $('#escalateCasesBtn')?.addEventListener('click', async () => {
-    const checked = Array.from(document.querySelectorAll('.case-check:checked')).map(cb => cb.dataset.id);
-    if (!checked.length) return toast('Pilih minimal satu kasus untuk eskalasi.', 'err');
-    try {
-      const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      for (const cid of checked) {
-        const res = await fetch(`/api/cases/${encodeURIComponent(cid)}/update`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ status: 'ESCALATED', disposition: 'SAR/STR Filed' })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      }
-      toast(`${checked.length} kasus berhasil dieskalasi ke investigasi lanjut.`, 'ok');
-      await loadCasesFromApi();
-    } catch (err) {
-      toast(`Gagal mengeskalasi kasus: ${err.message}`, 'err');
-    }
   });
 });

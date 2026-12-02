@@ -69,6 +69,11 @@ const ROLE_CONFIG = {
 let currentUser = null;
 let authToken = null;
 
+function normalizeRoleKey(rawRole) {
+  const role = String(rawRole || 'analyst').trim().toLowerCase();
+  return ROLE_CONFIG[role] ? role : 'analyst';
+}
+
 function getStoredAuth() {
   const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
   const userJson = localStorage.getItem('fcip_user') || sessionStorage.getItem('fcip_user');
@@ -85,6 +90,7 @@ function getStoredAuth() {
 function saveAuth(token, user, remember = true) {
   authToken = token;
   currentUser = user;
+  document.documentElement.setAttribute('data-fcip-role', normalizeRoleKey(user?.role));
   try {
     localStorage.removeItem('fcip_logged_out');
     sessionStorage.removeItem('fcip_logged_out');
@@ -98,6 +104,7 @@ function saveAuth(token, user, remember = true) {
 function clearAuth() {
   authToken = null;
   currentUser = null;
+  document.documentElement.removeAttribute('data-fcip-role');
   localStorage.removeItem('fcip_token');
   localStorage.removeItem('fcip_user');
   sessionStorage.removeItem('fcip_token');
@@ -114,6 +121,7 @@ function clearAuth() {
 function showAuthScreen(box = 'login') {
   document.documentElement.classList.remove('fcip-auth-ready');
   document.documentElement.classList.add('fcip-auth-guest');
+  document.documentElement.removeAttribute('data-fcip-role');
   const authShell = $('#authShell');
   const appShell = $('#appShell');
   if (authShell) authShell.style.display = 'flex';
@@ -129,6 +137,9 @@ function showAuthScreen(box = 'login') {
 function hideAuthScreen() {
   document.documentElement.classList.remove('fcip-auth-guest');
   document.documentElement.classList.add('fcip-auth-ready');
+  if (currentUser) {
+    document.documentElement.setAttribute('data-fcip-role', normalizeRoleKey(currentUser.role));
+  }
   const authShell = $('#authShell');
   const appShell = $('#appShell');
   if (authShell) authShell.style.display = 'none';
@@ -155,8 +166,9 @@ function setAuthAlert(msg, type = 'error') {
 
 function updateUserUI() {
   if (!currentUser) return;
-  const role = (currentUser.role || 'analyst').toLowerCase();
+  const role = normalizeRoleKey(currentUser.role);
   const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.analyst;
+  document.documentElement.setAttribute('data-fcip-role', role);
 
   // Sidebar profile
   const userNameEl = $('#sidebarUserName');
@@ -256,6 +268,25 @@ function closeModal() {
   if (backdrop) backdrop.style.display = 'none';
 }
 
+function syncInitialSessionUI() {
+  const isLoggedOut = localStorage.getItem('fcip_logged_out') === '1' || sessionStorage.getItem('fcip_logged_out') === '1';
+  const auth = getStoredAuth();
+  if (auth && !isLoggedOut) {
+    currentUser = auth.user;
+    authToken = auth.token;
+    hideAuthScreen();
+    updateUserUI();
+    return true;
+  }
+  clearAuth();
+  showAuthScreen('login');
+  return false;
+}
+
+if ($('#appShell') || $('#authShell')) {
+  syncInitialSessionUI();
+}
+
 // Global initialization
 document.addEventListener('DOMContentLoaded', () => {
   // Mobile menu toggle
@@ -300,17 +331,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Global search input
-  const globalSearch = $('#globalSearch');
-  if (globalSearch) {
-    globalSearch.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        const q = e.currentTarget.value.trim();
-        window.location.href = `/alerts?q=${encodeURIComponent(q)}`;
-      }
-    });
-  }
-
   // Modal backdrop click & cancel
   const backdrop = $('#modalBackdrop');
   if (backdrop) {
@@ -325,18 +345,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Check stored session
-  const isLoggedOut = localStorage.getItem('fcip_logged_out') === '1' || sessionStorage.getItem('fcip_logged_out') === '1';
-  const auth = getStoredAuth();
-  if (auth && !isLoggedOut) {
-    currentUser = auth.user;
-    authToken = auth.token;
-    hideAuthScreen();
-    updateUserUI();
+  if (syncInitialSessionUI()) {
     // Update sidebar navigation counts globally on every page load
     updateSidebarNavCounts();
-  } else {
-    clearAuth();
-    showAuthScreen('login');
   }
 
   // Auth login form

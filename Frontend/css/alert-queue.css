@@ -174,63 +174,93 @@
 }
 
 /* =====================================================================
-   ACCOUNT INTERACTIVE DETAIL MODAL / DRAWER
+   FULL-PAGE ACCOUNT INVESTIGATION WORKSPACE
    ===================================================================== */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background: rgba(8, 35, 51, 0.48);
-  backdrop-filter: blur(8px);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-  overflow-y: auto;
-}
-
-.modal-backdrop.open {
-  display: flex;
-}
-
-.account-modal-container {
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  width: 100%;
-  max-width: 980px;
-  max-height: 92vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.acct-modal-header {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
+.inv-top-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--bg-secondary);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  flex-wrap: wrap;
 }
 
-.acct-modal-header h2 {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  margin: 0;
-  color: var(--text-primary);
+.inv-top-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
 }
 
-.acct-modal-body {
-  padding: var(--space-4);
-  overflow-y: auto;
+.inv-breadcrumb {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 2px;
+}
+
+.inv-top-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.inv-case-linked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 3px;
+  background: var(--green-bg);
+  border: 1px solid var(--green-border);
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.inv-case-linked-pill a {
+  color: var(--accent);
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.inv-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.inv-metric-card {
+  padding: 10px 12px;
   background: var(--bg-dark);
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inv-metric-card small {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.inv-metric-card strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.inv-metric-card strong.mono {
+  font-family: var(--font-mono);
 }
 
 .acct-modal-loading {
@@ -241,10 +271,10 @@
 }
 
 .acct-section {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-hairline);
-  border-radius: 2px;
-  padding: var(--space-3);
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: var(--space-4);
 }
 
 .acct-section-title {
@@ -259,13 +289,50 @@
   align-items: center;
 }
 
-.acct-modal-footer {
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border);
+.inv-tab-pane {
+  display: none;
+}
+
+.inv-tab-pane.active {
+  display: block;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.timeline li {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
   background: var(--bg-secondary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.timeline li strong {
+  display: block;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.timeline li span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.timeline li small {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 /* Critical Accounts Table Styling */

@@ -1326,11 +1326,17 @@ tbody tr:last-child td {
 .toast.ok { border-left-color: var(--green); }
 .toast.err { border-left-color: var(--red); }
 
-/* Anti-flash authentication controls */
+/* Anti-flash authentication & RBAC navigation controls */
 html.fcip-auth-ready #authShell { display: none !important; }
 html.fcip-auth-ready #appShell { display: grid !important; }
 html.fcip-auth-guest #authShell { display: flex !important; }
 html.fcip-auth-guest #appShell { display: none !important; }
+.sidebar .nav-item[data-roles] { display: none; }
+html[data-fcip-role="admin"] .sidebar .nav-item[data-roles] { display: flex; }
+html[data-fcip-role="analyst"] .sidebar .nav-item[data-roles*="analyst"] { display: flex; }
+html[data-fcip-role="investigator"] .sidebar .nav-item[data-roles*="investigator"] { display: flex; }
+html[data-fcip-role="supervisor"] .sidebar .nav-item[data-roles*="supervisor"] { display: flex; }
+html[data-fcip-role="auditor"] .sidebar .nav-item[data-roles*="auditor"] { display: flex; }
 a.nav-item { text-decoration: none; cursor: pointer; color: inherit; }
 
 #quickRoleSwitch, #topRoleBadge { display: none !important; }

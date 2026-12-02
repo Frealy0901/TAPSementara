@@ -743,3 +743,39 @@ def get_fraud_batches():
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Gagal memuat fraud batches: {exc}"}), 500
 
+
+@dataset_bp.post("/api/datasets/<upload_id>/close")
+def close_dataset_endpoint(upload_id):
+    """Marks an upload batch as CLOSED so it no longer appears as active."""
+    try:
+        from backend.config.settings import MYSQL_AVAILABLE
+        from backend.services.auth_service import get_current_user
+        from backend.utils.db import get_db_cursor
+
+        if not MYSQL_AVAILABLE:
+            return jsonify({"ok": False, "error": "Database tidak tersedia"}), 503
+
+        current_user = get_current_user()
+        actor = (
+            current_user.get("name") or current_user.get("email")
+            if current_user else "System Admin"
+        )
+        with get_db_cursor(commit=True) as cur:
+            cur.execute("SELECT batch_id, dataset_name, upload_type FROM upload_batches WHERE batch_id = %s", (upload_id,))
+            batch = cur.fetchone()
+            if not batch:
+                return jsonify({"ok": False, "error": f"Dataset {upload_id} tidak ditemukan."}), 404
+            cur.execute("UPDATE upload_batches SET status = 'CLOSED' WHERE batch_id = %s", (upload_id,))
+            cur.execute(
+                "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
+                (actor, "CLOSE_DATASET", f"Batch {upload_id} ({batch.get('dataset_name')})", "SUCCESS")
+            )
+        return jsonify({
+            "ok": True,
+            "message": f"Dataset {batch.get('dataset_name') or upload_id} berhasil ditutup (CLOSED). Status telah diperbarui dan tidak lagi aktif pada sistem.",
+            "upload_id": upload_id,
+            "status": "CLOSED",
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+

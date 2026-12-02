@@ -52,28 +52,28 @@
       </div>
       <p>
         Platform FCIP secara otomatis menganalisis header kolom dan konten data untuk mengenali jenis dataset 
-        (<em>Customer, Account/Wallet, Device, Merchant, atau Transaction</em>). Pengguna dapat mengunggah 1 file atau banyak file sekaligus tanpa memikirkan pemisahan form Fraud dan AML.
+        (<em>Customer, Account/Wallet, Device, Merchant, atau Transaction</em>). Pengguna dapat mengunggah 1 file atau banyak file sekaligus tanpa memikirkan pemisahan form Fraud dan AML. Atribut yang ditampilkan di bawah merupakan kolom kunci pengenalan; seluruh kolom lengkap pada CSV tetap diingesti ke MariaDB dan diproses menjadi 46 fitur relasional.
       </p>
       <div class="supported-datasets-grid" style="grid-template-columns: repeat(5, 1fr);">
         <div class="dataset-pill" id="badgeCust">
           <span class="pill-tag">01 · Customer</span>
-          <small>customer_id, full_name, kyc_status, occupation, income_band</small>
+          <small>customer_id, full_name, kyc_status, kyc_completeness_score, occupation, income_band, customer_status, nationality</small>
         </div>
         <div class="dataset-pill" id="badgeAcc">
           <span class="pill-tag">02 · Account / Wallet</span>
-          <small>account_id, customer_id, account_type, account_currency</small>
+          <small>account_id, customer_id, owner_type, account_type, currency, status, balance_snapshot, opened_date</small>
         </div>
         <div class="dataset-pill" id="badgeDev">
           <span class="pill-tag">03 · Device</span>
-          <small>device_id, device_type, os_family, is_emulator, is_rooted</small>
+          <small>device_id, device_type, os_family, app_version, is_emulator_flag, is_rooted_flag, specificity_flag</small>
         </div>
         <div class="dataset-pill" id="badgeMer">
           <span class="pill-tag">04 · Merchant</span>
-          <small>merchant_id, merchant_name, merchant_mcc, volume_band</small>
+          <small>merchant_id, merchant_name, mcc, declared_expected_volume_band, operating_hours_declared, outlet_count, mcc_flag</small>
         </div>
         <div class="dataset-pill" id="badgeTx">
           <span class="pill-tag">05 · Transaction</span>
-          <small>transaction_id, account_id, amount_idr, timestamp, device_id, merchant_id</small>
+          <small>transaction_id, account_id, amount_idr, value_datetime_utc, direction, channel, transaction_type, device_id, merchant_id</small>
         </div>
       </div>
     </div>

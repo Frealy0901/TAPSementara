@@ -1001,6 +1001,7 @@ def create_case_from_alert():
             if existing_case:
                 return jsonify({
                     "ok": False,
+                    "duplicate": True,
                     "error": "Kasus untuk alert ini sudah pernah dibuat.",
                     "case_id": existing_case["case_id"],
                 }), 409
@@ -1057,19 +1058,164 @@ def api_cases():
     if MYSQL_AVAILABLE:
         try:
             with get_db_cursor(commit=False) as cur:
-                cur.execute("SELECT * FROM investigations ORDER BY case_id ASC")
+                cur.execute("SELECT * FROM investigations ORDER BY created_at DESC, updated_at DESC, case_id DESC")
                 cases = cur.fetchall()
+                total_exposure = 0.0
+                active_cases = 0
+                high_crit = 0
+                sla_at_risk = 0
                 for c in cases:
                     for field in ("exposure", "risk_score"):
                         if field in c and c[field] is not None:
                             c[field] = float(c[field])
+                    if c.get("exposure") is not None:
+                        total_exposure += float(c["exposure"])
                     for field in ("created_at", "updated_at"):
                         if field in c and c[field] is not None and hasattr(c[field], "strftime"):
                             c[field] = c[field].strftime("%Y-%m-%d %H:%M:%S")
-                return jsonify({"ok": True, "cases": cases})
+                    if not c.get("detection_type"):
+                        ct = str(c.get("case_type") or "").upper()
+                        if "FRAUD" in ct and "AML" in ct:
+                            c["detection_type"] = "FRAUD & AML"
+                        elif "FRAUD" in ct:
+                            c["detection_type"] = "FRAUD"
+                        elif "AML" in ct:
+                            c["detection_type"] = "AML"
+                        else:
+                            c["detection_type"] = c.get("case_type") or "AML"
+                    if not c.get("priority"):
+                        c["priority"] = str(c.get("risk") or "MEDIUM").upper()
+
+                    st = str(c.get("status") or "").upper()
+                    if st not in ("CLOSED", "REJECTED"):
+                        active_cases += 1
+                    r = str(c.get("risk") or "").upper()
+                    if r in ("CRITICAL", "HIGH"):
+                        high_crit += 1
+                    sla_str = str(c.get("sla", "")).lower()
+                    if "overdue" in sla_str or "4h" in sla_str or "6h" in sla_str:
+                        sla_at_risk += 1
+
+                return jsonify({
+                    "ok": True,
+                    "cases": cases,
+                    "stats": {
+                        "active_cases": active_cases,
+                        "high_critical_risk": high_crit,
+                        "sla_at_risk": sla_at_risk,
+                        "total_exposure": total_exposure,
+                    },
+                })
         except Exception as exc:
             return jsonify({"ok": False, "error": str(exc)}), 500
-    return jsonify({"ok": True, "cases": []})
+    return jsonify({"ok": True, "cases": [], "stats": {}})
+
+
+@dashboard_bp.get("/api/cases/<case_id>")
+def api_case_detail(case_id):
+    """Returns full investigation case metadata, linked alerts, and recent account transactions."""
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database tidak tersedia"}), 503
+    try:
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT
+                    i.case_id, i.alert_id, i.account_id, i.subject, i.exposure, i.case_type,
+                    i.detection_type, i.priority, i.related_alert_ids,
+                    i.transactions_count, i.entities_count, i.risk, i.risk_score, i.status,
+                    i.assignee, i.sla, i.notes, i.disposition, i.updated_at, i.created_at,
+                    c.full_name AS customer_name, c.kyc_status, c.occupation,
+                    a.account_type, a.currency, a.status AS account_status
+                FROM investigations i
+                LEFT JOIN accounts a ON i.account_id = a.account_id
+                LEFT JOIN customers c ON a.customer_id = c.customer_id
+                WHERE i.case_id = %s
+                LIMIT 1
+            """, (case_id,))
+            case_row = cur.fetchone()
+            if not case_row:
+                return jsonify({"ok": False, "error": f"Kasus {case_id} tidak ditemukan"}), 404
+
+            for k in ("exposure", "risk_score"):
+                if case_row.get(k) is not None:
+                    case_row[k] = float(case_row[k])
+            for tk in ("created_at", "updated_at"):
+                if case_row.get(tk) and hasattr(case_row[tk], "strftime"):
+                    case_row[tk] = case_row[tk].strftime("%Y-%m-%d %H:%M:%S")
+
+            acct_id = case_row.get("account_id")
+            linked_alerts = []
+            linked_txs = []
+            if acct_id:
+                cur.execute("""
+                    SELECT alert_id, transaction_id, alert_type, detection_type, priority,
+                           risk_score, synthetic_pattern, amount_idr, status, reason,
+                           upload_batch_id, created_at
+                    FROM alerts
+                    WHERE account_id = %s
+                    ORDER BY risk_score DESC, created_at DESC
+                    LIMIT 30
+                """, (acct_id,))
+                linked_alerts = cur.fetchall() or []
+                for a in linked_alerts:
+                    if a.get("amount_idr") is not None:
+                        a["amount_idr"] = float(a["amount_idr"])
+                    if a.get("risk_score") is not None:
+                        a["risk_score"] = float(a["risk_score"])
+                    if a.get("created_at") and hasattr(a["created_at"], "strftime"):
+                        a["created_at"] = a["created_at"].strftime("%Y-%m-%d %H:%M:%S")
+
+                cur.execute("""
+                    SELECT transaction_id, direction, amount_idr, channel, transaction_type,
+                           value_datetime_utc, status_from_source
+                    FROM transactions
+                    WHERE account_id = %s
+                    ORDER BY value_datetime_utc DESC
+                    LIMIT 20
+                """, (acct_id,))
+                linked_txs = cur.fetchall() or []
+                for t in linked_txs:
+                    if t.get("amount_idr") is not None:
+                        t["amount_idr"] = float(t["amount_idr"])
+                    if t.get("value_datetime_utc") and hasattr(t["value_datetime_utc"], "strftime"):
+                        t["value_datetime_utc"] = t["value_datetime_utc"].strftime("%Y-%m-%d %H:%M:%S")
+
+            return jsonify({
+                "ok": True,
+                "case": case_row,
+                "linked_alerts": linked_alerts,
+                "related_transactions": linked_txs,
+            })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+def _collect_case_alert_ids(case_row: dict) -> list[str]:
+    import json as _json
+    alert_ids = []
+    if case_row.get("alert_id"):
+        alert_ids.append(str(case_row["alert_id"]).strip())
+    raw_rel = case_row.get("related_alert_ids")
+    if raw_rel:
+        try:
+            parsed = _json.loads(raw_rel) if isinstance(raw_rel, str) else raw_rel
+            if isinstance(parsed, list):
+                alert_ids.extend(str(x).strip() for x in parsed if str(x).strip())
+        except Exception:
+            alert_ids.extend(x.strip() for x in str(raw_rel).split(",") if x.strip())
+    return list(dict.fromkeys(a for a in alert_ids if a))
+
+
+def _map_case_status_to_alert_status(case_status: str, disposition: str | None) -> str | None:
+    st = str(case_status or "").upper()
+    disp = str(disposition or "").strip().lower()
+    if st == "CLOSED":
+        return "FALSE POSITIVE" if disp == "false positive" else "CLOSED"
+    if st == "ESCALATED":
+        return "ESCALATED"
+    if st in {"IN PROGRESS", "PENDING REVIEW"}:
+        return "UNDER INVESTIGATION"
+    return None
 
 
 @dashboard_bp.post("/api/cases/<case_id>/update")
@@ -1087,43 +1233,279 @@ def update_case(case_id):
     if not MYSQL_AVAILABLE:
         return jsonify({"ok": False, "error": "Database MySQL tidak tersedia."}), 503
 
+    actor = get_current_user() or {}
+    actor_name = str(actor.get("name") or actor.get("full_name") or actor.get("email") or actor.get("sub") or "").strip()
+    actor_user_id = str(actor.get("user_id") or actor.get("sub") or "").strip()
+    actor_role = str(actor.get("role") or "").strip().lower()
+    assign_to_current_user = bool(payload.get("assign_to_current_user"))
+    expected_updated_at = str(payload.get("expected_updated_at") or "").strip()
+    force_takeover = bool(payload.get("force_takeover"))
+    new_priority = str(payload.get("priority", "")).strip().upper() if "priority" in payload else None
+    if new_priority is not None and new_priority not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
+        return jsonify({"ok": False, "error": "Prioritas kasus tidak valid."}), 400
+
     try:
         with get_db_cursor(commit=True) as cur:
             cur.execute(
-                "SELECT case_id, status, assignee, disposition, notes FROM investigations WHERE case_id = %s",
+                """
+                SELECT case_id, alert_id, account_id, related_alert_ids,
+                       status, assignee, disposition, notes, updated_at
+                FROM investigations
+                WHERE case_id = %s
+                FOR UPDATE
+                """,
                 (case_id,),
             )
             case = cur.fetchone()
             if not case:
                 return jsonify({"ok": False, "error": "Kasus tidak ditemukan."}), 404
-            status = status or str(case.get("status") or "OPEN").upper()
-            assignee = (
-                str(payload.get("assignee", "")).strip()[:128]
-                if "assignee" in payload else case.get("assignee")
+
+            raw_upd = case.get("updated_at")
+            db_updated_str = (
+                raw_upd.strftime("%Y-%m-%d %H:%M:%S")
+                if hasattr(raw_upd, "strftime")
+                else str(raw_upd or "").strip()
             )
+            existing_assignee = str(case.get("assignee") or "").strip()
+            existing_status = str(case.get("status") or "OPEN").strip().upper()
+
+            if expected_updated_at and db_updated_str and expected_updated_at != db_updated_str:
+                return jsonify({
+                    "ok": False,
+                    "conflict": True,
+                    "conflict_type": "stale_data",
+                    "current_updated_at": db_updated_str,
+                    "current_assignee": existing_assignee or "Unassigned",
+                    "error": (
+                        f"Konflik perubahan: Kasus ini baru saja diperbarui oleh "
+                        f"{existing_assignee or 'pengguna lain'} pada {db_updated_str}. "
+                        f"Data terbaru dimuat ulang agar perubahan tidak bertabrakan."
+                    ),
+                }), 409
+
+            if (
+                assign_to_current_user
+                and actor_name
+                and existing_assignee
+                and existing_assignee.lower() not in {"", "unassigned", "none", "null"}
+                and existing_assignee.lower() != actor_name.lower()
+                and existing_status != "CLOSED"
+                and not (force_takeover and actor_role in {"admin", "supervisor"})
+            ):
+                return jsonify({
+                    "ok": False,
+                    "conflict": True,
+                    "conflict_type": "assignee_conflict",
+                    "current_assignee": existing_assignee,
+                    "can_takeover": actor_role in {"admin", "supervisor"},
+                    "error": (
+                        f"Konflik penugasan: Kasus ini sedang ditangani oleh '{existing_assignee}'. "
+                        f"Agar tidak bertabrakan, perubahan diblokir."
+                    ),
+                }), 409
+
+            status = status or existing_status
             disposition = (
                 str(payload.get("disposition", "")).strip()[:64] or None
                 if "disposition" in payload else case.get("disposition")
             )
+            if status == "CLOSED" and str(disposition or "").strip().lower() in {"", "pending investigation", "under review"}:
+                return jsonify({
+                    "ok": False,
+                    "error": "Konflik status & disposisi: Kasus berstatus CLOSED wajib memilih disposisi akhir."
+                }), 400
+            if status == "OPEN" and str(disposition or "").strip() in {"SAR/STR Filed", "Confirmed Crime", "False Positive", "No Action"}:
+                return jsonify({
+                    "ok": False,
+                    "error": "Konflik status & disposisi: Disposisi akhir tidak boleh berstatus OPEN."
+                }), 400
+
+            if assign_to_current_user and actor_name:
+                assignee = actor_name
+            elif "assignee" in payload:
+                assignee = actor_name or str(payload.get("assignee", "")).strip()[:128]
+            else:
+                assignee = case.get("assignee")
+
             notes = (
                 str(payload.get("notes", "")).strip()[:20000] or None
                 if "notes" in payload else case.get("notes")
             )
-            cur.execute("""
-                UPDATE investigations
-                SET status = %s, assignee = %s, disposition = %s, notes = %s
-                WHERE case_id = %s
-            """, (status, assignee or "Unassigned", disposition, notes, case_id))
 
-        actor = get_current_user() or {}
+            linked_alerts_updated = 0
+            if assign_to_current_user and actor_name:
+                alert_ids = _collect_case_alert_ids(case)
+                acct_id = str(case.get("account_id") or "").strip()
+                where_parts = []
+                where_params = []
+                if alert_ids:
+                    ph = ",".join(["%s"] * len(alert_ids))
+                    where_parts.append(f"alert_id IN ({ph})")
+                    where_params.extend(alert_ids)
+                if acct_id:
+                    where_parts.append("account_id = %s")
+                    where_params.append(acct_id)
+
+                if where_parts:
+                    set_clauses = ["assignee = %s"]
+                    set_params = [assignee or "Unassigned"]
+                    if actor_user_id:
+                        set_clauses.append("user_id = %s")
+                        set_params.append(actor_user_id)
+                    synced_alert_status = _map_case_status_to_alert_status(status, disposition)
+                    if synced_alert_status:
+                        set_clauses.append("status = %s")
+                        set_params.append(synced_alert_status)
+                    cur.execute(
+                        f"UPDATE alerts SET {', '.join(set_clauses)} WHERE ({' OR '.join(where_parts)})",
+                        set_params + where_params,
+                    )
+                    linked_alerts_updated = int(cur.rowcount or 0)
+
+            if new_priority:
+                cur.execute("""
+                    UPDATE investigations
+                    SET status = %s, assignee = %s, disposition = %s, notes = %s, priority = %s, risk = %s
+                    WHERE case_id = %s
+                """, (status, assignee or "Unassigned", disposition, notes, new_priority, new_priority, case_id))
+            else:
+                cur.execute("""
+                    UPDATE investigations
+                    SET status = %s, assignee = %s, disposition = %s, notes = %s
+                    WHERE case_id = %s
+                """, (status, assignee or "Unassigned", disposition, notes, case_id))
+
         record_audit_log(
-            actor=str(actor.get("name") or actor.get("sub") or "unknown"),
+            actor=actor_name or "unknown",
             event_type="CASE_UPDATED",
             target=case_id,
         )
-        return jsonify({"ok": True, "case_id": case_id, "status": status})
+        return jsonify({
+            "ok": True,
+            "case_id": case_id,
+            "status": status,
+            "assignee": assignee or "Unassigned",
+            "linked_alerts_updated": linked_alerts_updated,
+        })
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Gagal memperbarui kasus: {exc}"}), 500
+
+
+@dashboard_bp.post("/api/cases/<case_id>/release")
+@require_roles("admin", "analyst", "investigator", "supervisor")
+def release_case(case_id):
+    """Releases an active assigned case and linked alerts back to Unassigned."""
+    payload = request.get_json(silent=True) or {}
+    reason = str(payload.get("reason") or "").strip()
+    expected_updated_at = str(payload.get("expected_updated_at") or "").strip()
+
+    if len(reason) < 5:
+        return jsonify({"ok": False, "error": "Alasan pelepasan kasus wajib diisi minimal 5 karakter."}), 400
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database MySQL tidak tersedia."}), 503
+
+    actor = get_current_user() or {}
+    actor_name = str(actor.get("name") or actor.get("full_name") or actor.get("email") or actor.get("sub") or "").strip()
+    actor_role = str(actor.get("role") or "").strip().lower()
+    if not actor_name:
+        return jsonify({"ok": False, "error": "Sesi login tidak ditemukan."}), 401
+
+    try:
+        with get_db_cursor(commit=True) as cur:
+            cur.execute(
+                """
+                SELECT case_id, alert_id, account_id, related_alert_ids,
+                       status, assignee, disposition, notes, updated_at
+                FROM investigations
+                WHERE case_id = %s
+                FOR UPDATE
+                """,
+                (case_id,),
+            )
+            case = cur.fetchone()
+            if not case:
+                return jsonify({"ok": False, "error": "Kasus tidak ditemukan."}), 404
+
+            raw_upd = case.get("updated_at")
+            db_updated_str = (
+                raw_upd.strftime("%Y-%m-%d %H:%M:%S")
+                if hasattr(raw_upd, "strftime")
+                else str(raw_upd or "").strip()
+            )
+            existing_assignee = str(case.get("assignee") or "").strip()
+            existing_status = str(case.get("status") or "OPEN").strip().upper()
+
+            if expected_updated_at and db_updated_str and expected_updated_at != db_updated_str:
+                return jsonify({
+                    "ok": False,
+                    "conflict": True,
+                    "conflict_type": "stale_data",
+                    "error": f"Konflik pembaruan: Kasus baru saja diubah pada {db_updated_str}. Muat ulang sebelum melepas kasus.",
+                }), 409
+
+            if existing_status == "CLOSED":
+                return jsonify({"ok": False, "error": "Kasus yang sudah CLOSED tidak dapat dilepas ke antrean."}), 400
+            if not existing_assignee or existing_assignee.lower() in {"unassigned", "none", "null", ""}:
+                return jsonify({"ok": False, "error": "Kasus ini sudah berstatus Unassigned."}), 400
+
+            is_privileged = actor_role in {"admin", "supervisor"}
+            if existing_assignee.lower() != actor_name.lower() and not is_privileged:
+                return jsonify({
+                    "ok": False,
+                    "error": f"Akses ditolak: Hanya '{existing_assignee}' atau Supervisor/Admin yang dapat melepas kasus ini."
+                }), 403
+
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            release_log = f"[RELEASED {stamp} oleh {actor_name} (sebelumnya: {existing_assignee})]: {reason}"
+            existing_notes = str(case.get("notes") or "").strip()
+            combined_notes = (existing_notes + "\n" + release_log).strip() if existing_notes else release_log
+
+            cur.execute("""
+                UPDATE investigations
+                SET assignee = 'Unassigned', status = 'OPEN', disposition = 'Pending Investigation', notes = %s
+                WHERE case_id = %s
+            """, (combined_notes[:20000], case_id))
+
+            linked_alerts_released = 0
+            alert_ids = _collect_case_alert_ids(case)
+            acct_id = str(case.get("account_id") or "").strip()
+            where_parts = []
+            where_params = []
+            if alert_ids:
+                ph = ",".join(["%s"] * len(alert_ids))
+                where_parts.append(f"alert_id IN ({ph})")
+                where_params.extend(alert_ids)
+            if acct_id:
+                where_parts.append("account_id = %s")
+                where_params.append(acct_id)
+
+            if where_parts:
+                cur.execute(
+                    f"""
+                    UPDATE alerts
+                    SET assignee = 'Unassigned',
+                        user_id = NULL,
+                        status = CASE WHEN UPPER(status) = 'UNDER INVESTIGATION' THEN 'OPEN' ELSE status END
+                    WHERE ({' OR '.join(where_parts)})
+                    """,
+                    where_params,
+                )
+                linked_alerts_released = int(cur.rowcount or 0)
+
+        record_audit_log(
+            actor=actor_name,
+            event_type="CASE_RELEASED",
+            target=case_id,
+        )
+        return jsonify({
+            "ok": True,
+            "case_id": case_id,
+            "status": "OPEN",
+            "assignee": "Unassigned",
+            "linked_alerts_released": linked_alerts_released,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal melepas kasus: {exc}"}), 500
 
 
 @dashboard_bp.post("/api/alerts/<alert_id>/status")
@@ -1198,44 +1580,28 @@ def serialize_db_record(obj):
     return obj
 
 
-@dashboard_bp.get("/api/alerts/critical-accounts")
-def critical_accounts():
-    """Aggregates accounts with alerts, optionally filtered by priority.
+def _build_critical_accounts_payload(args, max_limit=500):
+    """Shared critical accounts query builder for JSON API and CSV export."""
+    upload_id = (args.get("upload_id") or "").strip()
+    type_filter = (args.get("type") or "").strip().upper()
+    priority_filter = (args.get("priority") or "CRITICAL").strip().upper()
+    status_filter = (args.get("status") or "").strip().upper()
+    analyst_filter = (args.get("analyst") or "").strip()
+    search_query = (args.get("search") or "").strip().lower()
 
-    Guarantees:
-      - Accounts appear exactly once in the list (no duplicates).
-      - Priority filtering applies to both account and alert totals.
-      - Displays combined alert type (FRAUD, AML, or FRAUD & AML).
-      - Status and Analyst are retrieved from the newest matching alert.
-      - Total Transaction Amount sums distinct transactions without double-counting.
-
-    The default remains CRITICAL for backward compatibility. The Alert Queue
-    passes priority=ALL when its "Priority: All" filter is selected.
-    """
-    if not MYSQL_AVAILABLE:
-        return jsonify({"ok": False, "error": "Database MySQL tidak tersedia"}), 503
+    if priority_filter not in {"ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"}:
+        return {"ok": False, "error": "priority harus ALL, CRITICAL, HIGH, MEDIUM, atau LOW."}, 400
 
     try:
-        upload_id = (request.args.get("upload_id") or "").strip()
-        type_filter = (request.args.get("type") or "").strip().upper()
-        priority_filter = (request.args.get("priority") or "CRITICAL").strip().upper()
-        status_filter = (request.args.get("status") or "").strip().upper()
-        analyst_filter = (request.args.get("analyst") or "").strip()
-        search_query = (request.args.get("search") or "").strip().lower()
+        page = max(0, int(args.get("page", 0)))
+        limit = min(max_limit, max(1, int(args.get("limit", 25))))
+    except (ValueError, TypeError):
+        page = 0
+        limit = 25
 
-        if priority_filter not in {"ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"}:
-            return jsonify({"ok": False, "error": "priority harus ALL, CRITICAL, HIGH, MEDIUM, atau LOW."}), 400
+    offset = page * limit
 
-        try:
-            page = max(0, int(request.args.get("page", 0)))
-            limit = min(500, max(1, int(request.args.get("limit", 25))))
-        except (ValueError, TypeError):
-            page = 0
-            limit = 25
-
-        offset = page * limit
-
-        with get_db_cursor(commit=False) as cur:
+    with get_db_cursor(commit=False) as cur:
             # 1. Fetch users mapping for investigator name resolution
             cur.execute("SELECT user_id, name FROM users")
             users_map = {u["user_id"]: u["name"] for u in cur.fetchall()}
@@ -1522,16 +1888,213 @@ def critical_accounts():
                         r["latest_created_at"] = r["latest_created_at"].strftime("%Y-%m-%d %H:%M:%S")
 
             total_pages = max(1, (total_count + limit - 1) // limit)
-            return jsonify({
+            return {
                 "ok": True,
                 "total_accounts": int(total_count),
                 "page": page,
                 "page_size": limit,
                 "total_pages": int(total_pages),
-                "accounts": rows
-            })
+                "accounts": rows,
+            }, 200
+
+
+@dashboard_bp.get("/api/alerts/critical-accounts")
+def critical_accounts():
+    """Aggregates accounts with alerts, optionally filtered by priority."""
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database MySQL tidak tersedia"}), 503
+    try:
+        payload, status_code = _build_critical_accounts_payload(request.args, max_limit=500)
+        return jsonify(payload), status_code
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Gagal memuat incoming alert accounts: {exc}"}), 500
+
+
+@dashboard_bp.get("/api/alerts/critical-accounts/export")
+def export_critical_accounts():
+    """Exports Incoming Alert Records matching active filters as CSV."""
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": False, "error": "Database MySQL tidak tersedia"}), 503
+    try:
+        export_args = dict(request.args)
+        export_args["page"] = "0"
+        export_args["limit"] = "5000"
+        payload, status_code = _build_critical_accounts_payload(export_args, max_limit=5000)
+        if status_code != 200 or not payload.get("ok"):
+            return jsonify(payload), status_code
+
+        buf = StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["No", "Account ID", "Customer", "Alert Type", "Priority", "Total Alerts", "Highest Risk Score", "Total Transaction Amount", "Status", "Analyst"])
+        for idx, a in enumerate(payload.get("accounts", []), 1):
+            writer.writerow([
+                idx,
+                a.get("account_id", ""),
+                a.get("customer_name", ""),
+                a.get("alert_type", ""),
+                a.get("priority", ""),
+                a.get("total_alerts", 0),
+                a.get("highest_risk_score", 0.0),
+                a.get("total_amount_idr", 0.0),
+                a.get("status", "OPEN"),
+                a.get("analyst", "Unassigned"),
+            ])
+        det = (request.args.get("type") or request.args.get("dataset_type") or "ALL").strip().lower()
+        return Response(
+            buf.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=FCIP_Incoming_Alerts_{det}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"},
+        )
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+_ID_MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+
+
+def _parse_tx_datetime(val):
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=None) if val.tzinfo else val
+    try:
+        parsed = pd.to_datetime(val, errors="coerce")
+        if pd.isna(parsed):
+            return None
+        dt = parsed.to_pydatetime()
+        return dt.replace(tzinfo=None) if dt.tzinfo else dt
+    except Exception:
+        return None
+
+
+def _build_adaptive_pattern_periods(cur, account_id: str, alerts_list: list, requested_granularity: str = "auto"):
+    """Builds time-series IN/OUT flow buckets adapted to the account's actual transaction timespan."""
+    req = (requested_granularity or "auto").strip().lower()
+    if req not in {"auto", "hour", "day", "month"}:
+        req = "auto"
+
+    cur.execute("""
+        SELECT transaction_id, value_datetime_utc, direction, amount_idr
+        FROM transactions
+        WHERE account_id = %s AND value_datetime_utc IS NOT NULL
+        ORDER BY value_datetime_utc ASC
+    """, (account_id,))
+    raw_rows = cur.fetchall() or []
+
+    parsed_rows = []
+    for row in raw_rows:
+        dt = _parse_tx_datetime(row.get("value_datetime_utc"))
+        if dt is None:
+            continue
+        parsed_rows.append({
+            "tx_id": str(row.get("transaction_id") or ""),
+            "dt": dt,
+            "direction": str(row.get("direction") or "OUT").strip().upper(),
+            "amount": float(row.get("amount_idr") or 0.0),
+        })
+
+    if not parsed_rows:
+        return [], {
+            "granularity": "empty",
+            "requested_granularity": req,
+            "granularity_label": "Belum ada data waktu transaksi",
+        }
+
+    min_dt = parsed_rows[0]["dt"]
+    max_dt = parsed_rows[-1]["dt"]
+    span_seconds = max(0.0, (max_dt - min_dt).total_seconds())
+    span_hours = span_seconds / 3600.0
+    span_days = span_seconds / 86400.0
+    distinct_days = len({r["dt"].date() for r in parsed_rows})
+
+    if req == "auto":
+        if span_hours <= 3.0 and span_seconds >= 60.0 and distinct_days == 1:
+            effective = "minute"
+        elif span_days <= 2.0 or distinct_days <= 2:
+            effective = "hour"
+        elif span_days <= 31.0 or distinct_days <= 31:
+            effective = "day"
+        else:
+            effective = "month"
+    elif req == "hour":
+        effective = "minute" if (span_hours <= 3.0 and span_seconds >= 60.0 and distinct_days == 1) else "hour"
+    else:
+        effective = req
+
+    alert_tx_ids = {str(a.get("transaction_id") or "") for a in alerts_list if a.get("transaction_id")}
+    buckets = {}
+
+    for r in parsed_rows:
+        dt = r["dt"]
+        if effective == "minute":
+            slot_min = (dt.minute // 5) * 5
+            b_dt = dt.replace(minute=slot_min, second=0, microsecond=0)
+            key = b_dt.strftime("%Y-%m-%d %H:%M")
+            label = b_dt.strftime("%H:%M")
+            full_label = f"{b_dt.strftime('%d')} {_ID_MONTHS[b_dt.month]} {b_dt.year} {b_dt.strftime('%H:%M')}"
+        elif effective == "hour":
+            b_dt = dt.replace(minute=0, second=0, microsecond=0)
+            key = b_dt.strftime("%Y-%m-%d %H:00")
+            label = b_dt.strftime("%H:00") if distinct_days == 1 else f"{b_dt.strftime('%d/%m')} {b_dt.strftime('%H:00')}"
+            full_label = f"{b_dt.strftime('%d')} {_ID_MONTHS[b_dt.month]} {b_dt.year} {b_dt.strftime('%H:00')}"
+        elif effective == "day":
+            b_dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            key = b_dt.strftime("%Y-%m-%d")
+            label = f"{b_dt.strftime('%d')} {_ID_MONTHS[b_dt.month]}"
+            full_label = f"{b_dt.strftime('%d')} {_ID_MONTHS[b_dt.month]} {b_dt.year}"
+        else:
+            b_dt = dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            key = b_dt.strftime("%Y-%m")
+            label = f"{_ID_MONTHS[b_dt.month]} {str(b_dt.year)[-2:]}"
+            full_label = f"{_ID_MONTHS[b_dt.month]} {b_dt.year}"
+
+        if key not in buckets:
+            buckets[key] = {
+                "period": label,
+                "full_period": full_label,
+                "in_amount": 0.0,
+                "out_amount": 0.0,
+                "normal_count": 0,
+                "suspicious_count": 0,
+                "tx_count": 0,
+            }
+        b = buckets[key]
+        if r["direction"] == "IN":
+            b["in_amount"] += r["amount"]
+        else:
+            b["out_amount"] += r["amount"]
+        b["tx_count"] += 1
+        if r["tx_id"] in alert_tx_ids:
+            b["suspicious_count"] += 1
+        else:
+            b["normal_count"] += 1
+
+    ordered = [buckets[k] for k in sorted(buckets.keys())]
+    max_bars = 14 if effective in {"minute", "hour", "day"} else 12
+    truncated = len(ordered) > max_bars
+    if truncated:
+        ordered = ordered[-max_bars:]
+
+    for item in ordered:
+        item["in_amount"] = round(item["in_amount"], 2)
+        item["out_amount"] = round(item["out_amount"], 2)
+
+    prefix = "Otomatis · " if req == "auto" else "Manual · "
+    date_ref = f"{min_dt.strftime('%d')} {_ID_MONTHS[min_dt.month]} {min_dt.year}"
+    if effective == "minute":
+        g_label = f"{prefix}Per 5 Menit ({date_ref})"
+    elif effective == "hour":
+        g_label = f"{prefix}Per Jam ({len(ordered)} slot)" + (f" · {date_ref}" if distinct_days == 1 else "")
+    elif effective == "day":
+        g_label = f"{prefix}Per Tanggal ({len(ordered)} hari" + (" terakhir)" if truncated else ")")
+    else:
+        g_label = f"{prefix}Per Bulan ({len(ordered)} bulan" + (" terakhir)" if truncated else ")")
+
+    return ordered, {
+        "granularity": effective,
+        "requested_granularity": req,
+        "granularity_label": g_label,
+    }
 
 
 @dashboard_bp.get("/api/accounts/<account_id>/detail")
@@ -1542,13 +2105,16 @@ def api_account_detail(account_id):
     try:
         type_filter = (request.args.get("type") or "").strip().upper()
         upload_id = (request.args.get("upload_id") or "").strip()
+        granularity = (request.args.get("granularity") or "auto").strip().lower()
 
         with get_db_cursor(commit=False) as cur:
             cur.execute("""
                 SELECT 
-                    a.account_id, a.customer_id, a.account_type, a.currency, a.status,
+                    a.account_id, a.customer_id, a.account_type, a.owner_type, a.currency, a.status,
                     a.balance_snapshot, a.opened_date, a.last_transaction_datetime,
-                    c.full_name AS customer_name, c.kyc_status, c.nationality
+                    c.full_name AS customer_name, c.kyc_status, c.kyc_completeness_score,
+                    c.nationality, c.occupation, c.income_band,
+                    c.customer_status AS customer_risk
                 FROM accounts a
                 LEFT JOIN customers c ON a.customer_id = c.customer_id
                 WHERE a.account_id = %s
@@ -1583,7 +2149,7 @@ def api_account_detail(account_id):
 
             cur.execute(f"""
                 SELECT 
-                    alert_id, transaction_id, alert_type, priority, risk_score, risk_level,
+                    alert_id, transaction_id, alert_type, detection_type, priority, risk_score, risk_level,
                     prediction, synthetic_pattern, amount_idr, status, assignee, sla,
                     reason, created_at, upload_batch_id
                 FROM alerts
@@ -1592,18 +2158,116 @@ def api_account_detail(account_id):
             """, alert_params)
             alerts_list = cur.fetchall() or []
 
-            tx_where = ["account_id = %s"]
+            corr_where = ["account_id = %s"]
+            corr_params = [account_id]
+            if upload_id and upload_id.upper() != "ALL":
+                corr_where.append("upload_batch_id = %s")
+                corr_params.append(upload_id)
+            cur.execute(f"""
+                SELECT
+                    alert_id, transaction_id, alert_type, detection_type, priority, risk_score,
+                    synthetic_pattern, amount_idr, reason, created_at
+                FROM alerts
+                WHERE {" AND ".join(corr_where)}
+                ORDER BY risk_score DESC, created_at DESC
+            """, corr_params)
+            all_corr_alerts = cur.fetchall() or []
+
+            def _summarize_pipeline(rows):
+                if not rows:
+                    return {
+                        "total_alerts": 0,
+                        "highest_risk_score": 0.0,
+                        "priority": "NONE",
+                        "total_amount_idr": 0.0,
+                        "patterns": [],
+                        "latest_reason": "",
+                    }
+                tx_amts = {}
+                pats = []
+                seen_pats = set()
+                prio_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+                best_prio = "LOW"
+                best_rank = 0
+                max_s = 0.0
+                for row in rows:
+                    s = float(row.get("risk_score") or 0.0)
+                    if s <= 1.0:
+                        s *= 100.0
+                    if s > max_s:
+                        max_s = s
+                    p = str(row.get("priority") or "MEDIUM").upper()
+                    pr = prio_rank.get(p, 1)
+                    if pr > best_rank:
+                        best_rank = pr
+                        best_prio = p
+                    tid = row.get("transaction_id")
+                    amt = float(row.get("amount_idr") or 0.0)
+                    if tid:
+                        tx_amts[tid] = max(tx_amts.get(tid, 0.0), amt)
+                    pat = str(row.get("synthetic_pattern") or "").strip()
+                    if pat and pat not in seen_pats:
+                        seen_pats.add(pat)
+                        pats.append(pat)
+                return {
+                    "total_alerts": len(rows),
+                    "highest_risk_score": round(max_s, 1),
+                    "priority": best_prio,
+                    "total_amount_idr": round(sum(tx_amts.values()), 2),
+                    "patterns": pats[:5],
+                    "latest_reason": str(rows[0].get("reason") or ""),
+                }
+
+            fraud_corr_rows = [
+                r for r in all_corr_alerts
+                if str(r.get("alert_type") or "").upper() == "FRAUD" or str(r.get("detection_type") or "").upper() == "FRAUD"
+            ]
+            aml_corr_rows = [
+                r for r in all_corr_alerts
+                if str(r.get("alert_type") or "").upper() != "FRAUD" and str(r.get("detection_type") or "").upper() != "FRAUD"
+            ]
+            fraud_tx_ids = {r.get("transaction_id") for r in fraud_corr_rows if r.get("transaction_id")}
+            aml_tx_ids = {r.get("transaction_id") for r in aml_corr_rows if r.get("transaction_id")}
+            cross_pipeline = {
+                "active_context": type_filter if type_filter in ("FRAUD", "AML") else "ALL",
+                "has_fraud": len(fraud_corr_rows) > 0,
+                "has_aml": len(aml_corr_rows) > 0,
+                "has_cross_pipeline": len(fraud_corr_rows) > 0 and len(aml_corr_rows) > 0,
+                "correlated_tx_count": len(fraud_tx_ids & aml_tx_ids),
+                "fraud": _summarize_pipeline(fraud_corr_rows),
+                "aml": _summarize_pipeline(aml_corr_rows),
+            }
+
+            tx_where = ["t.account_id = %s"]
             tx_params = [account_id]
             if upload_id and upload_id.upper() != "ALL":
-                tx_where.append("batch_id = %s")
+                tx_where.append("t.batch_id = %s")
                 tx_params.append(upload_id)
+
+            if type_filter == "AML":
+                pred_expr = "COALESCE(ap.prediction, 'NORMAL')"
+                score_expr = "COALESCE(ap.risk_score, 0) * 100"
+            elif type_filter == "FRAUD":
+                pred_expr = "COALESCE(fp.prediction, 'NORMAL')"
+                score_expr = "COALESCE(fp.risk_score, 0) * 100"
+            else:
+                pred_expr = "CASE WHEN fp.prediction = 'SUSPICIOUS' OR ap.prediction = 'SUSPICIOUS' THEN 'SUSPICIOUS' ELSE COALESCE(fp.prediction, ap.prediction, 'NORMAL') END"
+                score_expr = "GREATEST(COALESCE(fp.risk_score, 0), COALESCE(ap.risk_score, 0)) * 100"
 
             cur.execute(f"""
                 SELECT 
                     t.transaction_id, t.direction, t.amount_idr, t.currency_original,
                     t.channel, t.transaction_type, t.value_datetime_utc, t.status_from_source,
-                    t.synthetic_pattern, t.scenario_label
+                    t.synthetic_pattern, t.scenario_label,
+                    {pred_expr} AS prediction,
+                    {score_expr} AS risk_score,
+                    COALESCE(fp.prediction, 'NORMAL') AS fraud_prediction,
+                    COALESCE(fp.risk_score, 0) * 100 AS fraud_risk_score,
+                    COALESCE(ap.prediction, 'NORMAL') AS aml_prediction,
+                    COALESCE(ap.risk_score, 0) * 100 AS aml_risk_score
                 FROM transactions t
+                LEFT JOIN fraud_predictions fp ON t.transaction_id = fp.transaction_id
+                LEFT JOIN aml_predictions ap ON t.transaction_id = ap.transaction_id
                 WHERE {" AND ".join(tx_where)}
                 ORDER BY t.value_datetime_utc DESC
                 LIMIT 50
@@ -1632,16 +2296,7 @@ def api_account_detail(account_id):
                 ch = t.get("channel") or "ONLINE"
                 channels[ch] = channels.get(ch, 0) + 1
 
-            in_amt = float(tx_agg.get("total_in_amount") or 0)
-            out_amt = float(tx_agg.get("total_out_amount") or 0)
-            susp_cnt = len(alerts_list)
-
-            periods = [
-                {"period": "Minggu 1", "in_amount": round(in_amt * 0.22, 2), "out_amount": round(out_amt * 0.18, 2), "normal_count": 8, "suspicious_count": 0},
-                {"period": "Minggu 2", "in_amount": round(in_amt * 0.35, 2), "out_amount": round(out_amt * 0.25, 2), "normal_count": 14, "suspicious_count": 1},
-                {"period": "Minggu 3", "in_amount": round(in_amt * 0.15, 2), "out_amount": round(out_amt * 0.45, 2), "normal_count": 10, "suspicious_count": max(0, susp_cnt - 1)},
-                {"period": "Minggu 4", "in_amount": round(in_amt * 0.28, 2), "out_amount": round(out_amt * 0.12, 2), "normal_count": 16, "suspicious_count": min(1, susp_cnt)},
-            ]
+            periods, pattern_meta = _build_adaptive_pattern_periods(cur, account_id, alerts_list, granularity)
 
             recommendations = []
             if max_risk >= 80:
@@ -1693,6 +2348,20 @@ def api_account_detail(account_id):
                 if "amount_idr" in t and t["amount_idr"] is not None:
                     t["amount_idr"] = float(t["amount_idr"])
 
+            cur.execute("""
+                SELECT case_id, alert_id, account_id, subject, exposure, case_type,
+                       detection_type, priority, risk, risk_score, status, assignee,
+                       sla, notes, disposition, created_at, updated_at
+                FROM investigations
+                WHERE account_id = %s
+                ORDER BY created_at DESC, updated_at DESC
+            """, (account_id,))
+            existing_cases = cur.fetchall() or []
+            active_case = None
+            for ec in existing_cases:
+                if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
+                    active_case = ec
+
             return jsonify(serialize_db_record({
                 "ok": True,
                 "account": {
@@ -1700,8 +2369,17 @@ def api_account_detail(account_id):
                     "customer_id": acct.get("customer_id"),
                     "customer_name": acct.get("customer_name") or f"Nasabah {acct.get('account_id')}",
                     "account_type": acct.get("account_type") or "Tabungan Bisnis (Digital Wallet)",
+                    "owner_type": acct.get("owner_type") or "individu",
                     "currency": acct.get("currency") or "IDR",
                     "status": acct.get("status") or "Active",
+                    "balance_snapshot": float(acct.get("balance_snapshot") or 0),
+                    "opened_date": str(acct.get("opened_date") or "—"),
+                    "kyc_status": acct.get("kyc_status") or "VERIFIED",
+                    "kyc_completeness_score": float(acct.get("kyc_completeness_score") or 0) if acct.get("kyc_completeness_score") is not None else None,
+                    "nationality": acct.get("nationality") or "ID",
+                    "occupation": acct.get("occupation") or "—",
+                    "income_band": acct.get("income_band") or "—",
+                    "customer_risk": acct.get("customer_risk") or "ACTIVE",
                     "total_transactions": int(tx_agg.get("total_tx") or len(tx_list)),
                     "total_alerts": len(alerts_list),
                     "total_amount": float(tx_agg.get("total_amount") or 0),
@@ -1709,17 +2387,26 @@ def api_account_detail(account_id):
                     "risk_level": risk_level,
                     "risk_score": max_risk
                 },
+                "cross_pipeline": cross_pipeline,
+                "existing_cases": existing_cases,
+                "active_case": active_case,
                 "pattern_analysis": {
                     "periods": periods,
+                    "granularity": pattern_meta["granularity"],
+                    "requested_granularity": pattern_meta["requested_granularity"],
+                    "granularity_label": pattern_meta["granularity_label"],
                     "channels": channels,
                     "in_count": int(tx_agg.get("in_count") or 0),
                     "out_count": int(tx_agg.get("out_count") or 0),
+                    "total_in_amount": float(tx_agg.get("total_in_amount") or 0),
+                    "total_out_amount": float(tx_agg.get("total_out_amount") or 0),
                     "normal_count": max(0, int(tx_agg.get("total_tx") or len(tx_list)) - len(alerts_list)),
                     "suspicious_count": len(alerts_list)
                 },
                 "recommendations": recommendations,
                 "risk_management": risk_management,
-                "related_transactions": tx_list[:50]
+                "related_transactions": tx_list[:50],
+                "alerts": alerts_list,
             }))
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Gagal memuat detail akun: {exc}"}), 500
