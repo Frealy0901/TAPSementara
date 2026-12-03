@@ -809,20 +809,29 @@ def execute_fraud_pipeline(
                 ON DUPLICATE KEY UPDATE amount_idr=VALUES(amount_idr), batch_id=VALUES(batch_id)
             """, tx_insert_rows)
 
-            # Insert Fraud Predictions
+            # Insert Fraud Predictions (batch-scoped ID so multi-batch uploads never overwrite batch linkage)
             pred_insert_rows = []
             for r, score, pred, lvl, rules_str in zip(tx_records, final_scores, final_predictions, final_risk_levels, rules_triggered_list):
-                pid = f"FRD-PRED-{r.get('transaction_id')}"
+                tx_id = str(r.get("transaction_id"))
+                pid = f"FRD-{batch_id[-12:]}-{uuid.uuid5(uuid.NAMESPACE_URL, tx_id).hex[:20]}"
                 pred_insert_rows.append((
-                    pid, str(r.get("transaction_id")), batch_id, pred,
-                    float(score), float(score), user_id, lvl, rules_str, "Fraud-RF-1.0"
+                    pid, tx_id, batch_id, pred,
+                    float(score), float(score), user_id, lvl, rules_str, "Fraud-IF-1.0"
                 ))
             cur.executemany("""
                 INSERT INTO fraud_predictions (
                     prediction_id, transaction_id, upload_batch_id, prediction,
                     anomaly_score, risk_score, user_id, risk_level, rules_triggered, model_version
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE risk_score=VALUES(risk_score), prediction=VALUES(prediction), risk_level=VALUES(risk_level)
+                ON DUPLICATE KEY UPDATE
+                    upload_batch_id=VALUES(upload_batch_id),
+                    anomaly_score=VALUES(anomaly_score),
+                    risk_score=VALUES(risk_score),
+                    prediction=VALUES(prediction),
+                    risk_level=VALUES(risk_level),
+                    rules_triggered=VALUES(rules_triggered),
+                    user_id=VALUES(user_id),
+                    model_version=VALUES(model_version)
             """, pred_insert_rows)
 
             # Reset previous latest alerts for fraud
@@ -883,9 +892,14 @@ def execute_fraud_pipeline(
                 INSERT INTO upload_batches (
                     batch_id, filename, dataset_name, total_rows, predicted_suspicious,
                     predicted_normal, high_risk, medium_risk, low_risk, source_label_summary,
-                    status, upload_type, user_id, files_summary, processed_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PROCESSED', 'FRAUD', %s, %s, NOW())
-                ON DUPLICATE KEY UPDATE status='PROCESSED', total_rows=VALUES(total_rows)
+                    status, upload_type, user_id, files_summary, processed_at,
+                    fraud_status, overall_status
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PROCESSED', 'FRAUD', %s, %s, NOW(), 'COMPLETED', 'COMPLETED')
+                ON DUPLICATE KEY UPDATE
+                    status='PROCESSED',
+                    total_rows=VALUES(total_rows),
+                    fraud_status='COMPLETED',
+                    overall_status='COMPLETED'
             """, (
                 batch_id, f"{batch_id}.zip", dataset_name, total_tx, susp_count,
                 norm_count, high_count + crit_count, med_count, low_count,

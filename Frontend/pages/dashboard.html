@@ -31,7 +31,7 @@
           <span id="dashLiveTime" style="color:var(--muted)">Memuat waktu sistem...</span>
         </p>
       </div>
-      <div class="button-row" style="display:flex;gap:10px;align-items:center">
+      <div class="button-row">
         <a href="/operations" class="btn secondary">Data Operations</a>
         <a href="/alerts" class="btn">Alert Queue</a>
       </div>
@@ -97,7 +97,7 @@
 
           <div style="display:grid;grid-template-columns:repeat(5, 1fr);gap:10px;margin-bottom:18px;border-bottom:1px solid var(--border-subtle);padding-bottom:14px">
             <div>
-              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">TOTAL TRANSAKSI</span>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">TOTAL BATCH</span>
               <span class="mono" id="fraudTotalCount" style="font-size:16px;font-weight:600;color:var(--text)">—</span>
             </div>
             <div>
@@ -105,7 +105,7 @@
               <span class="mono" id="fraudAlertsCard" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
             </div>
             <div>
-              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH &amp; CRITICAL</span>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH RISK</span>
               <span class="mono" id="fraudHighCount" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
             </div>
             <div>
@@ -123,7 +123,7 @@
           </div>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
             <span id="fraudRiskChartTotal">Total transaksi: —</span>
-            <span id="fraudRiskChartThreshold">Skala risiko: —</span>
+            <span id="fraudRiskChartThreshold">Ambang alert: —</span>
           </div>
         </section>
 
@@ -137,19 +137,27 @@
             <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
           </div>
           <div id="fraudTrendChartWrap" class="chart-wrap" style="height:160px">
-            <svg viewBox="0 0 620 220" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+            <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="trendFillFraud" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#A94448" stop-opacity=".14"/>
+                  <stop offset="1" stop-color="#A94448" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
               <g stroke="rgba(8, 35, 51, 0.12)" stroke-width="1">
                 <line x1="12" y1="38" x2="608" y2="38"/>
                 <line x1="12" y1="78" x2="608" y2="78"/>
                 <line x1="12" y1="118" x2="608" y2="118"/>
                 <line x1="12" y1="158" x2="608" y2="158"/>
               </g>
-              <line x1="12" y1="178" x2="608" y2="178" stroke="var(--red)" stroke-width="2"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20 L608 190 L12 190 Z" fill="url(#trendFillFraud)"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20" fill="none" stroke="var(--red)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="608" cy="20" r="3.5" fill="var(--red)"/>
             </svg>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding-top:6px">
-            <span>Tanggal transaksi</span>
-            <span id="fraudTrendPeak" class="mono">Menunggu data aktual</span>
+            <span>Batch Timeline</span>
+            <span id="fraudTrendPeak" class="mono">Active batch telemetry</span>
           </div>
         </section>
 
@@ -217,7 +225,7 @@
               <span class="mono" id="amlTotalAlerts" style="font-size:16px;font-weight:600;color:var(--accent)">—</span>
             </div>
             <div>
-              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH &amp; CRITICAL</span>
+              <span style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;display:block">HIGH RISK</span>
               <span class="mono" id="amlHighCount" style="font-size:16px;font-weight:600;color:var(--red)">—</span>
             </div>
             <div>
@@ -269,19 +277,27 @@
             <button class="subtle-action" data-go="reporting" style="font-size:10px;color:var(--accent);cursor:pointer">Report ↗</button>
           </div>
           <div id="amlTrendChartWrap" class="chart-wrap" style="height:160px">
-            <svg viewBox="0 0 620 220" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+            <svg viewBox="0 0 620 210" role="img" aria-label="Grafik tren volume alert" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="trendFillAml" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#315F76" stop-opacity=".14"/>
+                  <stop offset="1" stop-color="#315F76" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
               <g stroke="rgba(8, 35, 51, 0.12)" stroke-width="1">
                 <line x1="12" y1="38" x2="608" y2="38"/>
                 <line x1="12" y1="78" x2="608" y2="78"/>
                 <line x1="12" y1="118" x2="608" y2="118"/>
                 <line x1="12" y1="158" x2="608" y2="158"/>
               </g>
-              <line x1="12" y1="178" x2="608" y2="178" stroke="var(--cyan)" stroke-width="2"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20 L608 190 L12 190 Z" fill="url(#trendFillAml)"/>
+              <path d="M12 168 L78 149 L144 116 L210 135 L276 93 L342 69 L408 82 L474 49 L540 75 L608 20" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="608" cy="20" r="3.5" fill="var(--cyan)"/>
             </svg>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding-top:6px">
-            <span>Tanggal transaksi</span>
-            <span id="amlTrendPeak" class="mono">Menunggu data aktual</span>
+            <span>Batch Timeline</span>
+            <span id="amlTrendPeak" class="mono">Active batch telemetry</span>
           </div>
         </section>
 

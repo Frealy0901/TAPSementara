@@ -54,5 +54,13 @@ app.register_blueprint(dataset_bp)
 app.register_blueprint(predict_bp)
 
 if __name__ == "__main__":
-    print("Starting FCIP Modular Backend on http://127.0.0.1:5001 ...")
-    app.run(host="127.0.0.1", port=5001, debug=False)
+    ml_service_dir = PROJECT_ROOT / "ml-service"
+    if (ml_service_dir / "app_fcip_data_operations_integrated.py").exists():
+        if str(ml_service_dir) not in sys.path:
+            sys.path.insert(0, str(ml_service_dir))
+        from app_fcip_data_operations_integrated import app as integrated_app
+        print("Starting FCIP Integrated Backend on http://127.0.0.1:5001 ...")
+        integrated_app.run(host="127.0.0.1", port=5001, debug=False)
+    else:
+        print("Starting FCIP Modular Backend on http://127.0.0.1:5001 ...")
+        app.run(host="127.0.0.1", port=5001, debug=False)

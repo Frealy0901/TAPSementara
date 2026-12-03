@@ -38,31 +38,31 @@ const ROLE_CONFIG = {
     label: 'Administrator',
     badge: 'ROLE: ADMIN',
     badgeClass: 'cyan',
-    allowedViews: ['dashboard', 'alerts', 'alert-detail', 'cases', 'rules', 'operations', 'reporting', 'governance'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting', 'governance'],
   },
   analyst: {
     label: 'AML Analyst',
     badge: 'ROLE: ANALYST',
     badgeClass: 'green',
-    allowedViews: ['dashboard', 'alerts', 'alert-detail', 'rules', 'operations'],
+    allowedViews: ['dashboard', 'alerts', 'rules', 'operations'],
   },
   investigator: {
     label: 'AML Investigator',
     badge: 'ROLE: INVESTIGATOR',
     badgeClass: 'blue',
-    allowedViews: ['dashboard', 'alerts', 'alert-detail', 'cases', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'reporting'],
   },
   supervisor: {
     label: 'AML Supervisor',
     badge: 'ROLE: SUPERVISOR',
     badgeClass: 'amber',
-    allowedViews: ['dashboard', 'alerts', 'alert-detail', 'cases', 'rules', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'reporting'],
   },
   auditor: {
     label: 'Compliance Auditor',
     badge: 'ROLE: AUDITOR (READ-ONLY)',
     badgeClass: 'amber',
-    allowedViews: ['dashboard', 'alerts', 'alert-detail', 'cases', 'rules', 'operations', 'reporting', 'governance'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting', 'governance'],
   },
 };
 
@@ -320,7 +320,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       const target = btn.dataset.go;
-      if (target === 'alert-detail') window.location.href = '/alerts/detail';
+      if (target === 'alert-detail') window.location.href = '/alerts';
       else if (target === 'alerts') window.location.href = '/alerts';
       else if (target === 'cases') window.location.href = '/cases';
       else if (target === 'operations') window.location.href = '/operations';
@@ -345,10 +345,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Check stored session
-  if (syncInitialSessionUI()) {
-    // Update sidebar navigation counts globally on every page load
-    updateSidebarNavCounts();
-  }
+  syncInitialSessionUI();
 
   // Auth login form
   const loginForm = $('#loginForm');
@@ -367,8 +364,6 @@ document.addEventListener('DOMContentLoaded', () => {
           hideAuthScreen();
           updateUserUI();
           toast(`Selamat datang, ${res.user.full_name || res.user.role}!`, 'ok');
-          // Update sidebar navigation counts after login
-          updateSidebarNavCounts();
           if (typeof window.onAuthSuccess === 'function') {
             window.onAuthSuccess();
           }
@@ -381,28 +376,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
-
-  // Quick Demo Pills with instant auto-submit
-  $$('.quick-pill').forEach(pill => {
-    pill.addEventListener('click', () => {
-      const role = pill.dataset.demoRole;
-      if (role) {
-        const emailInput = $('#loginEmail');
-        const passInput = $('#loginPassword');
-        if (emailInput) emailInput.value = `${role}@fcip.id`;
-        if (passInput) passInput.value = 'Password123!';
-        
-        const form = $('#loginForm');
-        if (form) {
-          if (typeof form.requestSubmit === 'function') {
-            form.requestSubmit();
-          } else {
-            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-          }
-        }
-      }
-    });
-  });
 
   // Auth box toggles
   const wireClick = (selectors, action) => {
@@ -463,40 +436,3 @@ window.FCIP_GLOBAL = {
   idr,
   escapeHtml
 };
-
-// Global function to update sidebar navigation counts
-async function updateSidebarNavCounts() {
-  const numberFormat = new Intl.NumberFormat('id-ID');
-  const onAlertQueuePage = Boolean($('#view-alerts'));
-  const onCaseManagementPage = Boolean($('#view-cases'));
-
-  const updateAlertCount = async () => {
-    if (onAlertQueuePage) return;
-    try {
-      const data = await API.getCriticalAccounts({ priority: 'ALL', page: 0, limit: 1 });
-      if (!data?.ok) throw new Error(data?.error || 'Data Alert Queue tidak tersedia.');
-      const navAlertCount = $('#navAlertCount');
-      if (navAlertCount) navAlertCount.textContent = numberFormat.format(Number(data.total_accounts) || 0);
-    } catch (err) {
-      console.warn('Failed to update Alert Queue sidebar count:', err);
-    }
-  };
-
-  const updateCaseCount = async () => {
-    if (onCaseManagementPage) return;
-    try {
-      const data = await API.getCases();
-      if (!data?.ok || !Array.isArray(data.cases)) {
-        throw new Error(data?.error || 'Data Case Management tidak tersedia.');
-      }
-      const navCaseCount = $('#navCaseCount');
-      if (navCaseCount) navCaseCount.textContent = numberFormat.format(data.cases.length);
-    } catch (err) {
-      console.warn('Failed to update Case Management sidebar count:', err);
-    }
-  };
-
-  await Promise.all([updateAlertCount(), updateCaseCount()]);
-}
-
-window.updateSidebarNavCounts = updateSidebarNavCounts;

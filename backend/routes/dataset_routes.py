@@ -93,11 +93,36 @@ def list_datasets():
 
 @dataset_bp.get("/api/datasets/recent")
 def recent_datasets():
-    """Returns recent fraud and AML datasets for UI selector widgets."""
+    """Returns recent fraud and AML datasets from staging registry and MariaDB upload_batches."""
     reg = read_registry()
     fraud_datasets = []
     aml_datasets = []
     all_datasets = []
+    seen_ids = set()
+
+    def _add_item(d_id, name, d_type, total_rows, upload_date, status, file_count=1):
+        if not d_id or d_id in seen_ids:
+            return
+        seen_ids.add(d_id)
+        if status in ("PROCESSED", "SUCCESS", "VALIDATED"):
+            status = "COMPLETED"
+        item = {
+            "upload_id": d_id,
+            "dataset_name": name,
+            "dataset_type": d_type,
+            "total_rows": int(total_rows or 0),
+            "file_count": int(file_count or 1),
+            "upload_date": str(upload_date or "")[:19].replace("T", " "),
+            "processing_status": status,
+            "selectable": status == "COMPLETED",
+            "is_latest": False,
+            "is_new": False,
+        }
+        all_datasets.append(item)
+        if d_type in {"FRAUD", "DUAL", "FRAUD & AML"}:
+            fraud_datasets.append(item)
+        if d_type in {"AML", "DUAL", "FRAUD & AML"}:
+            aml_datasets.append(item)
 
     for r in reg:
         d_id = str(r.get("dataset_id") or r.get("upload_id") or "")
@@ -105,27 +130,49 @@ def recent_datasets():
         d_type = (r.get("dataset_type") or r.get("type") or "AML").upper()
         if "FRAUD" in name.upper() or "FRAUD" in str(r.get("category", "")).upper():
             d_type = "FRAUD"
+        status = str(r.get("processing_status") or "COMPLETED").upper()
+        _add_item(
+            d_id,
+            name,
+            d_type,
+            r.get("rows") or r.get("total_rows") or 0,
+            r.get("uploaded_at") or r.get("created_at") or "",
+            status,
+            r.get("total_files") or 1,
+        )
 
-        status = r.get("processing_status") or "COMPLETED"
-        if status in ("PROCESSED", "SUCCESS"):
-            status = "COMPLETED"
+    try:
+        from backend.config.settings import MYSQL_AVAILABLE
+        from backend.utils.db import get_db_cursor
 
-        item = {
-            "upload_id": d_id,
-            "dataset_name": name,
-            "dataset_type": d_type,
-            "total_rows": int(r.get("rows") or r.get("total_rows") or 0),
-            "upload_date": str(r.get("uploaded_at") or r.get("created_at") or "")[:19].replace("T", " "),
-            "processing_status": status,
-            "selectable": True,
-            "is_latest": False,
-            "is_new": False,
-        }
-        all_datasets.append(item)
-        if d_type in {"FRAUD", "DUAL"}:
-            fraud_datasets.append(item)
-        if d_type in {"AML", "DUAL"}:
-            aml_datasets.append(item)
+        if MYSQL_AVAILABLE:
+            with get_db_cursor(commit=False) as cur:
+                cur.execute(
+                    """
+                    SELECT batch_id, dataset_name, filename, upload_type, total_rows,
+                           status, overall_status, created_at
+                    FROM upload_batches
+                    WHERE status != 'CLOSED'
+                    ORDER BY created_at DESC
+                    LIMIT 30
+                    """
+                )
+                for row in cur.fetchall() or []:
+                    b_id = str(row.get("batch_id") or "")
+                    b_name = str(row.get("dataset_name") or row.get("filename") or b_id)
+                    b_type = str(row.get("upload_type") or "AML").upper()
+                    b_status = str(row.get("overall_status") or row.get("status") or "COMPLETED").upper()
+                    _add_item(
+                        b_id,
+                        b_name,
+                        b_type,
+                        row.get("total_rows") or 0,
+                        row.get("created_at") or "",
+                        b_status,
+                        5 if b_type in {"FRAUD", "DUAL"} else 1,
+                    )
+    except Exception:
+        pass
 
     if fraud_datasets:
         fraud_datasets[0]["is_latest"] = True
@@ -442,7 +489,15 @@ def _persist_aml_predictions(scored, batch_id, dataset_name, user_id):
                     is_latest=1
             """, alert_rows)
         cursor.execute(
-            "UPDATE upload_batches SET upload_type = 'DUAL', dataset_name = %s WHERE batch_id = %s",
+            """
+            UPDATE upload_batches
+            SET upload_type = 'DUAL',
+                dataset_name = %s,
+                fraud_status = 'COMPLETED',
+                aml_status = 'COMPLETED',
+                overall_status = 'COMPLETED'
+            WHERE batch_id = %s
+            """,
             (dataset_name, batch_id),
         )
 

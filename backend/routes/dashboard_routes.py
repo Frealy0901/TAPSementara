@@ -172,8 +172,8 @@ def summary():
                 alert_stats = cur.fetchone() or {}
 
                 prediction_source = {
-                    "FRAUD": "SELECT prediction_id, transaction_id, upload_batch_id, prediction, risk_score FROM fraud_predictions",
-                    "AML": "SELECT prediction_id, transaction_id, upload_batch_id, prediction, risk_score FROM aml_predictions",
+                    "FRAUD": "SELECT prediction_id, transaction_id, upload_batch_id, prediction, risk_score, created_at FROM fraud_predictions",
+                    "AML": "SELECT prediction_id, transaction_id, upload_batch_id, prediction, risk_score, created_at FROM aml_predictions",
                 }
                 if alert_type in prediction_source:
                     predictions_sql = prediction_source[alert_type]
@@ -204,24 +204,34 @@ def summary():
                 """, prediction_params)
                 prediction_stats = cur.fetchone() or {}
 
-                trend_conditions = ["COALESCE(t.value_datetime_utc, t.created_at) IS NOT NULL"]
-                trend_params = []
                 if upload_id:
-                    trend_conditions.append("t.batch_id = %s")
-                    trend_params.append(upload_id)
-                cur.execute(f"""
-                    SELECT DATE(COALESCE(t.value_datetime_utc, t.created_at)) AS period_date,
-                        COUNT(DISTINCT CASE WHEN UPPER(p.prediction) = 'SUSPICIOUS' THEN p.transaction_id END) AS flagged_count,
-                        COUNT(DISTINCT p.transaction_id) AS prediction_count
-                    FROM transactions t
-                    LEFT JOIN ({predictions_sql}) p
-                        ON p.transaction_id = t.transaction_id
-                        AND p.upload_batch_id = t.batch_id
-                    WHERE {' AND '.join(trend_conditions)}
-                    GROUP BY DATE(COALESCE(t.value_datetime_utc, t.created_at))
-                    ORDER BY period_date DESC
-                    LIMIT 10
-                """, trend_params)
+                    cur.execute(f"""
+                        SELECT DATE(COALESCE(t.value_datetime_utc, t.created_at, p.created_at)) AS period_date,
+                            COUNT(DISTINCT CASE WHEN UPPER(p.prediction) = 'SUSPICIOUS' THEN p.transaction_id END) AS flagged_count,
+                            COUNT(DISTINCT p.transaction_id) AS prediction_count
+                        FROM ({predictions_sql}) p
+                        LEFT JOIN transactions t
+                            ON t.transaction_id = p.transaction_id
+                        WHERE p.upload_batch_id = %s
+                          AND COALESCE(t.value_datetime_utc, t.created_at, p.created_at) IS NOT NULL
+                        GROUP BY DATE(COALESCE(t.value_datetime_utc, t.created_at, p.created_at))
+                        ORDER BY period_date DESC
+                        LIMIT 10
+                    """, (upload_id,))
+                else:
+                    cur.execute(f"""
+                        SELECT DATE(COALESCE(t.value_datetime_utc, t.created_at)) AS period_date,
+                            COUNT(DISTINCT CASE WHEN UPPER(p.prediction) = 'SUSPICIOUS' THEN p.transaction_id END) AS flagged_count,
+                            COUNT(DISTINCT p.transaction_id) AS prediction_count
+                        FROM transactions t
+                        LEFT JOIN ({predictions_sql}) p
+                            ON p.transaction_id = t.transaction_id
+                            AND p.upload_batch_id = t.batch_id
+                        WHERE COALESCE(t.value_datetime_utc, t.created_at) IS NOT NULL
+                        GROUP BY DATE(COALESCE(t.value_datetime_utc, t.created_at))
+                        ORDER BY period_date DESC
+                        LIMIT 10
+                    """)
                 trend_rows = cur.fetchall() or []
                 trend_points = [
                     {
@@ -258,11 +268,12 @@ def summary():
                     }
 
                 total_predictions = int(prediction_stats.get("total_predictions") or 0)
+                effective_total_tx = total_tx if total_tx > 0 else (total_predictions if upload_id and total_predictions > 0 else 0)
                 return jsonify({
                     "ok": True,
-                    "empty_state": total_tx == 0,
+                    "empty_state": effective_total_tx == 0,
                     "predictions_available": total_predictions > 0,
-                    "total_transactions": total_tx,
+                    "total_transactions": effective_total_tx,
                     "total_predictions": total_predictions,
                     "predicted_suspicious": int(prediction_stats.get("pred_susp") or 0),
                     "predicted_normal": int(prediction_stats.get("pred_norm") or 0),

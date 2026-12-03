@@ -376,53 +376,6 @@ a:hover {
   color: var(--amber);
 }
 
-.quick-demo-box {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  padding: 12px 14px;
-  margin-top: 18px;
-}
-
-.quick-demo-label {
-  font-size: 9px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-weight: 600;
-  display: block;
-}
-
-.quick-pills {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-
-.quick-pill {
-  border: 1px solid var(--border);
-  background: var(--bg-dark);
-  border-radius: var(--r-sm);
-  padding: 5px 9px;
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  transition: all 0.15s ease;
-}
-
-.quick-pill:hover {
-  background: var(--bg-secondary);
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.quick-pill.cyan { border-color: var(--border-active); color: var(--accent); }
-.quick-pill.green { border-color: var(--green-border); color: var(--green); }
-.quick-pill.amber { border-color: var(--amber-border); color: var(--amber); }
-.quick-pill.blue { border-color: var(--border-active); color: var(--blue); }
-.quick-pill.red { border-color: var(--red-border); color: var(--red); }
-
 /* ==========================================================================
    SIDEBAR & NAVIGATION (V-TEKI MINIMALIST AESTHETIC)
    ========================================================================== */
@@ -804,6 +757,13 @@ a:hover {
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.button-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 /* Buttons */
@@ -1364,10 +1324,19 @@ a.nav-item { text-decoration: none; cursor: pointer; color: inherit; }
     box-shadow: 16px 0 38px rgba(8, 35, 51, 0.14);
   }
   .sidebar.open { transform: translateX(0); }
-  .mobile-menu { display: inline-grid; place-items: center; }
-  .content { padding: 20px 16px 36px; }
-  .topbar { padding: 0 16px; }
+  .mobile-menu { display: inline-grid; place-items: center; flex-shrink: 0; }
+  .content { padding: 20px 16px 36px; overflow-x: hidden; }
+  .topbar { padding: 0 14px; gap: 10px; }
+  .top-title { min-width: 0; flex: 1; overflow: hidden; }
+  .top-title strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-title small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-actions { gap: 8px; flex-shrink: 0; }
+  .page-heading { flex-direction: column; align-items: stretch; gap: 14px; }
   .stats-grid { grid-template-columns: 1fr; }
   .stat-card { border-right: none !important; border-bottom: 1px solid var(--border); }
   .stat-card:last-child { border-bottom: none; }
+}
+
+@media(max-width: 640px) {
+  .global-search { display: none; }
 }

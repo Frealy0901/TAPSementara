@@ -94,12 +94,11 @@
         <!-- UNIFIED DROPZONE -->
         <div class="dropzone-box" id="unifiedDropzone">
           <input type="file" id="unifiedFileInput" multiple accept=".csv, .xlsx, .xls" style="display:none">
-          <input type="file" id="unifiedFolderInput" webkitdirectory directory multiple style="display:none">
           <div class="dropzone-inner">
             <div class="dropzone-icon">📥</div>
-            <strong class="dropzone-title">Tarik &amp; Letakkan file atau folder dataset Anda di sini</strong>
-            <p class="dropzone-subtitle">atau <span class="browse-link" id="browseFilesBtn">telusuri file</span> / <span class="browse-link" id="browseFolderBtn">telusuri folder</span> dari komputer Anda</p>
-            <div class="dropzone-formats">Mendukung file tunggal Transaksi (AML) atau 5 file lengkap / folder (Dual Fraud + AML).</div>
+            <strong class="dropzone-title">Tarik &amp; Letakkan file dataset Anda di sini</strong>
+            <p class="dropzone-subtitle">atau <span class="browse-link">telusuri file</span> dari komputer Anda</p>
+            <div class="dropzone-formats">Mendukung file tunggal Transaksi (AML) atau 5 file lengkap (Dual Fraud + AML).</div>
           </div>
         </div>
 
@@ -112,8 +111,8 @@
             </div>
             <div class="param-group flex-1 checkbox-group" style="padding-bottom:6px">
               <label class="checkbox-label">
-                <input type="checkbox" id="unifiedAutoProcess" checked disabled>
-                <span>Auto-run ML Pipelines &amp; Alerts (required)</span>
+                <input type="checkbox" id="unifiedAutoProcess" checked>
+                <span>Auto-run ML Pipelines &amp; Alerts</span>
               </label>
             </div>
           </div>
