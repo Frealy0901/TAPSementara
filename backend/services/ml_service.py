@@ -55,7 +55,10 @@ def get_models() -> Tuple[Any, Optional[str], Any, Optional[str]]:
             _MODEL_LOAD_ERROR = "Model file not found"
 
     if _AML_MODEL is None and _AML_LOAD_ERROR is None:
-        aml_cand = SECONDARY_MODEL_PATH if SECONDARY_MODEL_PATH.exists() else PRIMARY_MODEL_PATH
+        aml_cand = next(
+            (p for p in (SECONDARY_MODEL_PATH, PRIMARY_MODEL_PATH, LEGACY_MODEL_PATH) if p.exists()),
+            PRIMARY_MODEL_PATH,
+        )
         if aml_cand.exists():
             try:
                 _AML_MODEL = joblib.load(aml_cand)

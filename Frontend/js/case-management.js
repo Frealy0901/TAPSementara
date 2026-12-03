@@ -5,9 +5,99 @@
 'use strict';
 
 let dbCases = [];
+let dbInvestigators = [];
 let casePage = 0;
 const casePageSize = 10;
 let activeModalCaseState = null;
+
+function populateInvestigatorDropdowns(currentAssignee = '') {
+  const modalSelect = $('#editCaseAssignee');
+  if (modalSelect) {
+    const prevVal = modalSelect.value;
+    modalSelect.innerHTML = '';
+
+    const seenNames = new Set();
+    dbInvestigators.forEach(inv => {
+      const name = String(inv?.name || '').trim();
+      if (!name || seenNames.has(name.toLowerCase())) return;
+      seenNames.add(name.toLowerCase());
+      const opt = document.createElement('option');
+      opt.value = name;
+      const roleLabel = inv?.role ? ` (${inv.role})` : '';
+      opt.textContent = `${name}${roleLabel}`;
+      modalSelect.appendChild(opt);
+    });
+
+    const unassignedOpt = document.createElement('option');
+    unassignedOpt.value = 'Unassigned';
+    unassignedOpt.textContent = 'Unassigned (Belum Ditugaskan)';
+    modalSelect.appendChild(unassignedOpt);
+
+    const targetVal = (currentAssignee || prevVal || 'Unassigned').trim();
+    if (targetVal) {
+      ensureSelectValue(modalSelect, targetVal);
+    }
+  }
+
+  const filterSelect = $('#caseAssigneeFilter');
+  if (filterSelect) {
+    const prevFilter = filterSelect.value;
+    filterSelect.innerHTML = '';
+
+    const anyOpt = document.createElement('option');
+    anyOpt.value = '';
+    anyOpt.textContent = 'Assignee: Anyone';
+    filterSelect.appendChild(anyOpt);
+
+    const seenFilterNames = new Set();
+    dbInvestigators.forEach(inv => {
+      const name = String(inv?.name || '').trim();
+      if (!name || seenFilterNames.has(name.toLowerCase())) return;
+      seenFilterNames.add(name.toLowerCase());
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      filterSelect.appendChild(opt);
+    });
+
+    dbCases.forEach(c => {
+      const name = String(c?.assignee || '').trim();
+      if (!name || name.toLowerCase() === 'unassigned' || seenFilterNames.has(name.toLowerCase())) return;
+      seenFilterNames.add(name.toLowerCase());
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      filterSelect.appendChild(opt);
+    });
+
+    const unassignedFilterOpt = document.createElement('option');
+    unassignedFilterOpt.value = 'Unassigned';
+    unassignedFilterOpt.textContent = 'Unassigned';
+    filterSelect.appendChild(unassignedFilterOpt);
+
+    if (prevFilter) {
+      ensureSelectValue(filterSelect, prevFilter);
+    }
+  }
+}
+
+async function loadInvestigatorsFromApi() {
+  try {
+    const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
+    const headers = { 'Accept': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch('/api/cases/investigators', { headers });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok && Array.isArray(data.investigators)) {
+      dbInvestigators = data.investigators;
+      populateInvestigatorDropdowns(activeModalCaseState?.existingAssignee || '');
+    }
+  } catch (err) {
+    console.warn('Failed to load investigators from API:', err);
+  }
+}
 
 function getSessionUserInfo() {
   try {
@@ -70,7 +160,7 @@ function showCaseConflictAlert(message, type = 'error', allowTakeover = false, o
   }
 }
 
-function applyCaseModalPermissions() {
+function applyCaseModalPermissions(preserveSelectedAssignee = false) {
   if (!activeModalCaseState) return;
   const user = getSessionUserInfo();
   const userRole = String(user?.role || '').trim().toLowerCase();
@@ -81,18 +171,39 @@ function applyCaseModalPermissions() {
   const isAuditor = userRole === 'auditor';
   const isPrivileged = userRole === 'admin' || userRole === 'supervisor';
   const isClosed = caseStatus === 'CLOSED';
+  const isEscalated = caseStatus === 'ESCALATED';
   const isAssigned = Boolean(existingAssignee && !['unassigned', 'none', 'null', ''].includes(existingAssignee.toLowerCase()));
   const isOwnedByOther = Boolean(isAssigned && (!sessionActor || existingAssignee.toLowerCase() !== sessionActor.toLowerCase()));
-  const isReadOnly = isAuditor || (isOwnedByOther && !isClosed && !activeModalCaseState.forceTakeover);
+  const isEscalatedLocked = isEscalated && !isPrivileged;
+  const isReadOnly = isAuditor || isEscalatedLocked || (!isEscalated && isOwnedByOther && !isClosed && !activeModalCaseState.forceTakeover);
 
   ['#editCaseStatus', '#editCasePriority', '#editCaseDisposition', '#editCaseNotes'].forEach(sel => {
     const el = $(sel);
     if (el) el.disabled = isReadOnly;
   });
+
   const assigneeEl = $('#editCaseAssignee');
   if (assigneeEl) {
-    assigneeEl.disabled = true;
-    ensureSelectValue(assigneeEl, isReadOnly ? (existingAssignee || 'Unassigned') : (sessionActor || existingAssignee || 'Unassigned'));
+    const currentSelected = assigneeEl.value;
+    populateInvestigatorDropdowns(existingAssignee || 'Unassigned');
+
+    if (isPrivileged && !isReadOnly) {
+      assigneeEl.disabled = false;
+      assigneeEl.style.opacity = '1';
+      assigneeEl.style.cursor = 'pointer';
+      const targetAssignee = preserveSelectedAssignee && currentSelected
+        ? currentSelected
+        : (existingAssignee || 'Unassigned');
+      ensureSelectValue(assigneeEl, targetAssignee);
+    } else {
+      assigneeEl.disabled = true;
+      assigneeEl.style.opacity = '0.85';
+      assigneeEl.style.cursor = 'not-allowed';
+      const lockedAssignee = isReadOnly
+        ? (existingAssignee || 'Unassigned')
+        : (sessionActor || existingAssignee || 'Unassigned');
+      ensureSelectValue(assigneeEl, lockedAssignee);
+    }
   }
 
   const saveBtn = $('#saveCaseModalBtn');
@@ -100,7 +211,7 @@ function applyCaseModalPermissions() {
 
   const releaseBtn = $('#releaseCaseBtn');
   if (releaseBtn) {
-    const canRelease = !isAuditor && !isClosed && isAssigned && (!isOwnedByOther || isPrivileged);
+    const canRelease = !isAuditor && !isClosed && isAssigned && !isEscalatedLocked && (!isOwnedByOther || isPrivileged);
     releaseBtn.style.display = canRelease ? '' : 'none';
   }
 
@@ -113,6 +224,10 @@ function applyCaseModalPermissions() {
   if (assigneeHint) {
     if (isAuditor) {
       assigneeHint.textContent = 'Mode Read-Only: Auditor hanya dapat melihat detail kasus.';
+    } else if (isEscalatedLocked) {
+      assigneeHint.textContent = 'Kasus berstatus ESCALATED: Hanya Admin atau Supervisor yang dapat mengubah atau menugaskan ulang kasus ini.';
+    } else if (isPrivileged && !isReadOnly) {
+      assigneeHint.textContent = 'Admin / Supervisor dapat memilih penyelidik baru dari database atau pilih Unassigned agar penyidik yang bersedia dapat mengambil kasus.';
     } else if (isReadOnly && isOwnedByOther) {
       assigneeHint.textContent = `Terkunci ke penyidik aktif (${existingAssignee}) — Mode Read-Only.`;
     } else if (sessionActor) {
@@ -125,15 +240,17 @@ function applyCaseModalPermissions() {
 
   if (isAuditor) {
     showCaseConflictAlert('Mode Read-Only: Akun Auditor tidak diperbolehkan mengubah atau melepas kasus.', 'warning');
+  } else if (isEscalatedLocked) {
+    showCaseConflictAlert('Mode Read-Only: Kasus ini berstatus ESCALATED. Khusus Admin dan Supervisor yang dapat mengubah status atau menugaskan ulang penyelidik.', 'warning');
   } else if (isReadOnly && isOwnedByOther) {
     const msg = isPrivileged
-      ? `Mode Read-Only: Kasus ini sedang ditugaskan ke '${existingAssignee}'. Form dikunci untuk mencegah tabrakan. Klik 'Ambil Alih Penugasan' untuk mengedit, atau 'Lepas Kasus ke Antrean' di bawah.`
+      ? `Mode Read-Only: Kasus ini sedang ditugaskan ke '${existingAssignee}'. Form dikunci untuk mencegah tabrakan. Klik 'Ambil Alih Penugasan' untuk mengedit atau menugaskan ulang, atau 'Lepas Kasus ke Antrean' di bawah.`
       : `Mode Read-Only: Kasus ini sedang ditangani oleh '${existingAssignee}'. Anda hanya dapat melihat detail tanpa mengubah agar tidak bertabrakan.`;
     showCaseConflictAlert(msg, 'warning', isPrivileged, () => {
       if (activeModalCaseState) {
         activeModalCaseState.forceTakeover = true;
-        applyCaseModalPermissions();
-        showCaseConflictAlert(`Mode ambil alih aktif (mengambil dari '${existingAssignee}'). Klik Simpan Perubahan ke MariaDB untuk mengonfirmasi.`, 'warning');
+        applyCaseModalPermissions(true);
+        showCaseConflictAlert(`Mode edit aktif. Pilih penyelidik dari database atau Unassigned, lalu klik Simpan Perubahan ke MariaDB.`, 'warning');
       }
     });
   } else if (!activeModalCaseState.forceTakeover) {
@@ -186,6 +303,7 @@ async function loadCasesFromApi() {
   }
 
   renderCases();
+  populateInvestigatorDropdowns();
 }
 
 function getFilteredCases() {
@@ -442,8 +560,16 @@ async function handleCaseFormSubmit(e) {
   const caseId = $('#editCaseId')?.value;
   if (!caseId) return;
 
-  if (typeof FCIP_GLOBAL !== 'undefined' && FCIP_GLOBAL.getStoredAuth()?.user?.role === 'auditor') {
+  const user = getSessionUserInfo();
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  if (userRole === 'auditor') {
     return toast('Akses dibatasi: Auditor berstatus Read-Only.', 'err');
+  }
+  const isPrivileged = userRole === 'admin' || userRole === 'supervisor';
+  if (activeModalCaseState?.caseStatus === 'ESCALATED' && !isPrivileged) {
+    const msg = 'Khusus Admin dan Supervisor yang dapat mengubah kasus berstatus ESCALATED.';
+    showCaseConflictAlert(msg);
+    return toast(msg, 'err');
   }
 
   const sessionActor = getSessionActorName();
@@ -466,15 +592,19 @@ async function handleCaseFormSubmit(e) {
   }
 
   showCaseConflictAlert('');
+  const selectedAssignee = ($('#editCaseAssignee')?.value || 'Unassigned').trim() || 'Unassigned';
   const payload = {
     status: statusVal,
     priority: $('#editCasePriority')?.value,
     disposition: dispVal,
     notes: $('#editCaseNotes')?.value,
-    assign_to_current_user: true,
+    assign_to_current_user: !isPrivileged,
     expected_updated_at: activeModalCaseState?.expectedUpdatedAt || '',
     force_takeover: Boolean(activeModalCaseState?.forceTakeover)
   };
+  if (isPrivileged) {
+    payload.assignee = selectedAssignee;
+  }
 
   try {
     const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
@@ -503,10 +633,13 @@ async function handleCaseFormSubmit(e) {
       return;
     }
     if (res.ok && data && data.ok) {
-      const assignedTo = data.assignee || sessionActor;
+      const assignedTo = data.assignee || (isPrivileged ? selectedAssignee : sessionActor);
       const syncedAlerts = Number(data.linked_alerts_updated || 0);
       const syncMsg = syncedAlerts > 0 ? ` & ${syncedAlerts} alert terkait` : '';
-      toast(`Kasus ${caseId}${syncMsg} berhasil disimpan dan di-assign ke ${assignedTo}!`, 'ok');
+      const msg = String(assignedTo).toLowerCase() === 'unassigned'
+        ? `Kasus ${caseId}${syncMsg} berhasil disimpan dengan status Unassigned (siap diambil penyelidik).`
+        : `Kasus ${caseId}${syncMsg} berhasil disimpan dan di-assign ke ${assignedTo}!`;
+      toast(msg, 'ok');
       closeCaseModal();
       await loadCasesFromApi();
     } else {
@@ -543,7 +676,7 @@ function exportCasesCsv() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadCasesFromApi();
+  await Promise.all([loadInvestigatorsFromApi(), loadCasesFromApi()]);
 
   const deepCaseId = new URLSearchParams(window.location.search).get('case_id');
   if (deepCaseId) {

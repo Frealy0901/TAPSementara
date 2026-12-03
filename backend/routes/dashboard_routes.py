@@ -16,11 +16,11 @@ import pandas as pd
 
 from backend.aml.random_forest import FEATURES, compute_risk_level
 from backend.config.paths import (
+    ASSETS_DIR,
     FRONTEND_DIR,
-    DASHBOARD_DIR,
-    DASHBOARD_FILE,
     PRIMARY_MODEL_PATH,
     SECONDARY_MODEL_PATH,
+    FRAUD_MODEL_PATH,
 )
 from backend.config.settings import MYSQL_AVAILABLE
 from backend.services.dataset_service import read_registry
@@ -60,6 +60,7 @@ def rules_view():
     return render_template("rule-management.html", active_page="rules")
 
 @dashboard_bp.get("/operations")
+@dashboard_bp.get("/data-operations")
 def operations_view():
     return render_template("data-operations.html", active_page="operations")
 
@@ -70,11 +71,6 @@ def reporting_view():
 @dashboard_bp.get("/governance")
 def governance_view():
     return render_template("governance.html", active_page="governance")
-
-@dashboard_bp.get("/dashboard_antigrafity.html")
-@dashboard_bp.get("/dashboard-fcip.html")
-def legacy_dashboard():
-    return send_from_directory(DASHBOARD_DIR, DASHBOARD_FILE)
 
 @dashboard_bp.get("/css/<path:filename>")
 def serve_css(filename):
@@ -87,6 +83,11 @@ def serve_js(filename):
 @dashboard_bp.get("/assets/<path:filename>")
 def serve_assets(filename):
     return send_from_directory(FRONTEND_DIR / "assets", filename)
+
+
+@dashboard_bp.get("/Assets/<path:filename>")
+def serve_root_assets(filename):
+    return send_from_directory(ASSETS_DIR, filename)
 
 
 @dashboard_bp.get("/api/health")
@@ -105,15 +106,23 @@ def health():
 
     db_status = check_connection() if MYSQL_AVAILABLE else {"ok": False, "error": "Modul db tidak tersedia"}
     model_name = SECONDARY_MODEL_PATH.name if aml_model is not None else PRIMARY_MODEL_PATH.name
+    fraud_model_name = FRAUD_MODEL_PATH.name if FRAUD_MODEL_PATH is not None else None
 
     return jsonify({
         "ok": True,
         "model_type": type(getattr(active_model, "named_steps", {}).get("classifier", active_model)).__name__,
         "model_path": str(model_name),
+        "aml_model_path": str(SECONDARY_MODEL_PATH.name),
+        "fraud_model_path": str(fraud_model_name) if fraud_model_name else None,
         "feature_count": len(FEATURES),
         "scored_transaction_rows": rows,
         "dataset_connected": rows > 0,
+        "database_connected": bool(db_status.get("ok")),
         "database": db_status,
+        "models": {
+            "aml": active_model is not None,
+            "fraud": fraud_model is not None,
+        },
         "fraud_model_ready": fraud_model is not None,
         "fraud_model_error": fraud_err,
     })
@@ -140,6 +149,32 @@ def summary():
     if MYSQL_AVAILABLE:
         try:
             with get_db_cursor(commit=False) as cur:
+                cur.execute("""
+                    SELECT
+                        COUNT(*) AS total_active,
+                        SUM(CASE WHEN UPPER(upload_type) IN ('FRAUD', 'DUAL') THEN 1 ELSE 0 END) AS active_fraud,
+                        SUM(CASE WHEN UPPER(upload_type) IN ('AML', 'DUAL') THEN 1 ELSE 0 END) AS active_aml
+                    FROM upload_batches
+                    WHERE status != 'CLOSED'
+                """)
+                batch_counts = cur.fetchone() or {}
+
+                if not upload_id and alert_type in ("FRAUD", "AML"):
+                    cur.execute(
+                        """
+                        SELECT batch_id
+                        FROM upload_batches
+                        WHERE status != 'CLOSED'
+                          AND (UPPER(upload_type) = %s OR UPPER(upload_type) = 'DUAL')
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (alert_type,),
+                    )
+                    default_batch = cur.fetchone() or {}
+                    if default_batch.get("batch_id"):
+                        upload_id = str(default_batch["batch_id"])
+
                 transaction_conditions = []
                 transaction_params = []
                 alert_conditions = []
@@ -258,6 +293,7 @@ def summary():
                     cur.execute("SELECT * FROM upload_batches ORDER BY created_at DESC LIMIT 1")
                 latest_batch_row = cur.fetchone()
                 latest_upload_data = None
+                active_dataset = None
                 if latest_batch_row:
                     latest_upload_data = {
                         "dataset_id": latest_batch_row.get("batch_id"),
@@ -266,13 +302,27 @@ def summary():
                         "uploaded_at": str(latest_batch_row.get("created_at")),
                         "total_transactions": int(latest_batch_row.get("total_rows") or 0),
                     }
+                    active_dataset = {
+                        "upload_id": latest_batch_row.get("batch_id"),
+                        "dataset_name": latest_batch_row.get("dataset_name"),
+                        "dataset_type": latest_batch_row.get("upload_type") or alert_type or "DUAL",
+                        "uploaded_at": str(latest_batch_row.get("created_at")),
+                        "total_transactions": int(latest_batch_row.get("total_rows") or 0),
+                    }
 
                 total_predictions = int(prediction_stats.get("total_predictions") or 0)
                 effective_total_tx = total_tx if total_tx > 0 else (total_predictions if upload_id and total_predictions > 0 else 0)
+                crit_risk = int(prediction_stats.get("critical_risk") or 0)
+                hi_risk = int(prediction_stats.get("high_risk") or 0)
+                med_risk = int(prediction_stats.get("medium_risk") or 0)
+                lo_risk = int(prediction_stats.get("low_risk") or 0)
+                accts_with_alerts = int(alert_stats.get("accounts_with_alerts") or 0)
+                total_active_datasets = int(batch_counts.get("total_active") or 0)
                 return jsonify({
                     "ok": True,
                     "empty_state": effective_total_tx == 0,
                     "predictions_available": total_predictions > 0,
+                    "dataset_type": alert_type or "ALL",
                     "total_transactions": effective_total_tx,
                     "total_predictions": total_predictions,
                     "predicted_suspicious": int(prediction_stats.get("pred_susp") or 0),
@@ -284,11 +334,19 @@ def summary():
                     "source_suspicious": int(prediction_stats.get("pred_susp") or 0),
                     "source_normal": int(prediction_stats.get("pred_norm") or 0),
                     "edge_cases": 0,
-                    "accounts_with_alerts": int(alert_stats.get("accounts_with_alerts") or 0),
-                    "critical_risk": int(prediction_stats.get("critical_risk") or 0),
-                    "high_risk": int(prediction_stats.get("high_risk") or 0),
-                    "medium_risk": int(prediction_stats.get("medium_risk") or 0),
-                    "low_risk": int(prediction_stats.get("low_risk") or 0),
+                    "accounts_with_alerts": accts_with_alerts,
+                    "accounts_with_fraud_alerts": accts_with_alerts if alert_type == "FRAUD" else 0,
+                    "accounts_with_aml_alerts": accts_with_alerts if alert_type == "AML" else 0,
+                    "critical_risk": crit_risk,
+                    "high_risk": hi_risk,
+                    "medium_risk": med_risk,
+                    "low_risk": lo_risk,
+                    "fraud_high_risk": (crit_risk + hi_risk) if alert_type in ("FRAUD", "", "ALL") else 0,
+                    "fraud_medium_risk": med_risk if alert_type in ("FRAUD", "", "ALL") else 0,
+                    "fraud_low_risk": lo_risk if alert_type in ("FRAUD", "", "ALL") else 0,
+                    "aml_high_risk": (crit_risk + hi_risk) if alert_type in ("AML", "", "ALL") else 0,
+                    "aml_medium_risk": med_risk if alert_type in ("AML", "", "ALL") else 0,
+                    "aml_low_risk": lo_risk if alert_type in ("AML", "", "ALL") else 0,
                     "threshold": threshold_val,
                     "uploaded_transactions": int(alert_stats.get("uploaded_count") or 0),
                     "uploaded_suspicious": int(prediction_stats.get("uploaded_susp") or 0),
@@ -296,6 +354,11 @@ def summary():
                     "patterns": patterns,
                     "trend": trend_points,
                     "latest_upload": latest_upload_data,
+                    "active_dataset": active_dataset,
+                    "active_datasets_count": total_active_datasets,
+                    "total_active_datasets": total_active_datasets,
+                    "active_fraud_datasets": int(batch_counts.get("active_fraud") or 0),
+                    "active_aml_datasets": int(batch_counts.get("active_aml") or 0),
                     "source": "MySQL (financial_crime)",
                     "warning": "Dataset FCIP sintetis berbasis database lokal MySQL/MariaDB.",
                     "alert_type": alert_type or "ALL",
@@ -408,6 +471,12 @@ def summary():
         "high_risk": high_count,
         "medium_risk": medium_count,
         "low_risk": low_count,
+        "fraud_high_risk": (critical_count + high_count) if alert_type in {"FRAUD", "", "ALL"} else 0,
+        "fraud_medium_risk": medium_count if alert_type in {"FRAUD", "", "ALL"} else 0,
+        "fraud_low_risk": low_count if alert_type in {"FRAUD", "", "ALL"} else 0,
+        "aml_high_risk": (critical_count + high_count) if alert_type in {"AML", "", "ALL"} else 0,
+        "aml_medium_risk": medium_count if alert_type in {"AML", "", "ALL"} else 0,
+        "aml_low_risk": low_count if alert_type in {"AML", "", "ALL"} else 0,
         "threshold": threshold_val,
         "uploaded_transactions": uploaded_count,
         "uploaded_suspicious": int(predicted_suspicious.sum()),
@@ -415,8 +484,12 @@ def summary():
         "patterns": patterns,
         "trend": trend_points,
         "latest_upload": latest_upload,
+        "active_dataset": latest_upload,
+        "active_datasets_count": len(registry),
+        "total_active_datasets": len(registry),
         "warning": "Data berasal dari dataset lokal.",
         "alert_type": alert_type or "ALL",
+        "dataset_type": alert_type or "ALL",
     })
 
 
@@ -516,6 +589,9 @@ def _where_sql(conditions):
 @dashboard_bp.get("/api/reporting/stats")
 def reporting_stats():
     """Returns live report metrics for the selected type, risk, and time scope."""
+    current_usr = get_current_user()
+    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
+        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Reporting."}), 403
     if not MYSQL_AVAILABLE:
         return jsonify({"ok": False, "error": "Database MySQL tidak tersedia."}), 503
 
@@ -709,6 +785,7 @@ def reporting_stats():
             },
             "aml": {
                 "total_alerts": aml_total,
+                "str_ready": int(case_summary.get("cases_with_str_sar_disposition") or 0),
                 "cases_with_str_sar_disposition": int(case_summary.get("cases_with_str_sar_disposition") or 0),
                 "tiers": aml_tiers,
                 "typologies": aml_typologies,
@@ -727,6 +804,9 @@ def reporting_stats():
 @dashboard_bp.get("/api/reporting/export")
 def export_reporting_csv():
     """Exports alert or case records using the selected report scope."""
+    current_usr = get_current_user()
+    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
+        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Reporting."}), 403
     try:
         scope = _parse_reporting_scope()
     except ValueError as exc:
@@ -957,6 +1037,7 @@ def alerts():
 
 
 @dashboard_bp.post("/api/cases")
+@dashboard_bp.post("/api/cases/create")
 @require_roles("admin", "analyst", "investigator", "supervisor")
 def create_case_from_alert():
     """Creates one investigation case from the highest-risk matching account alert."""
@@ -1066,6 +1147,9 @@ def create_case_from_alert():
 @dashboard_bp.get("/api/cases")
 def api_cases():
     """Retrieves list of active case investigations."""
+    current_usr = get_current_user()
+    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
+        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Case Management."}), 403
     if MYSQL_AVAILABLE:
         try:
             with get_db_cursor(commit=False) as cur:
@@ -1125,6 +1209,9 @@ def api_cases():
 @dashboard_bp.get("/api/cases/<case_id>")
 def api_case_detail(case_id):
     """Returns full investigation case metadata, linked alerts, and recent account transactions."""
+    current_usr = get_current_user()
+    if current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst":
+        return jsonify({"ok": False, "error": "Akses ditolak: role 'analyst' tidak diizinkan mengakses Case Management."}), 403
     if not MYSQL_AVAILABLE:
         return jsonify({"ok": False, "error": "Database tidak tersedia"}), 503
     try:
@@ -1229,8 +1316,40 @@ def _map_case_status_to_alert_status(case_status: str, disposition: str | None) 
     return None
 
 
+@dashboard_bp.get("/api/cases/investigators")
+@require_roles("admin", "investigator", "supervisor", "auditor")
+def api_case_investigators():
+    """Returns all active investigator users from the database for case assignment."""
+    if not MYSQL_AVAILABLE:
+        return jsonify({"ok": True, "investigators": []})
+    try:
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT user_id, name, email, role, status
+                FROM users
+                WHERE LOWER(COALESCE(role, '')) LIKE '%investigator%'
+                  AND LOWER(COALESCE(status, 'active')) IN ('active', 'approved')
+                ORDER BY name ASC
+            """)
+            rows = cur.fetchall() or []
+            investigators = [
+                {
+                    "id": r.get("user_id"),
+                    "name": r.get("name"),
+                    "email": r.get("email"),
+                    "role": r.get("role"),
+                    "status": r.get("status"),
+                }
+                for r in rows
+                if r.get("name")
+            ]
+        return jsonify({"ok": True, "investigators": investigators})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal memuat daftar investigator: {exc}"}), 500
+
+
 @dashboard_bp.post("/api/cases/<case_id>/update")
-@require_roles("admin", "analyst", "investigator", "supervisor")
+@require_roles("admin", "investigator", "supervisor")
 def update_case(case_id):
     """Updates editable investigation fields for an existing case."""
     payload = request.get_json(silent=True)
@@ -1248,6 +1367,7 @@ def update_case(case_id):
     actor_name = str(actor.get("name") or actor.get("full_name") or actor.get("email") or actor.get("sub") or "").strip()
     actor_user_id = str(actor.get("user_id") or actor.get("sub") or "").strip()
     actor_role = str(actor.get("role") or "").strip().lower()
+    is_privileged = actor_role in {"admin", "supervisor"}
     assign_to_current_user = bool(payload.get("assign_to_current_user"))
     expected_updated_at = str(payload.get("expected_updated_at") or "").strip()
     force_takeover = bool(payload.get("force_takeover"))
@@ -1280,6 +1400,12 @@ def update_case(case_id):
             existing_assignee = str(case.get("assignee") or "").strip()
             existing_status = str(case.get("status") or "OPEN").strip().upper()
 
+            if existing_status == "ESCALATED" and not is_privileged:
+                return jsonify({
+                    "ok": False,
+                    "error": "Akses ditolak: Kasus berstatus ESCALATED hanya dapat diubah oleh Admin atau Supervisor.",
+                }), 403
+
             if expected_updated_at and db_updated_str and expected_updated_at != db_updated_str:
                 return jsonify({
                     "ok": False,
@@ -1301,14 +1427,14 @@ def update_case(case_id):
                 and existing_assignee.lower() not in {"", "unassigned", "none", "null"}
                 and existing_assignee.lower() != actor_name.lower()
                 and existing_status != "CLOSED"
-                and not (force_takeover and actor_role in {"admin", "supervisor"})
+                and not (is_privileged and (force_takeover or existing_status == "ESCALATED"))
             ):
                 return jsonify({
                     "ok": False,
                     "conflict": True,
                     "conflict_type": "assignee_conflict",
                     "current_assignee": existing_assignee,
-                    "can_takeover": actor_role in {"admin", "supervisor"},
+                    "can_takeover": is_privileged,
                     "error": (
                         f"Konflik penugasan: Kasus ini sedang ditangani oleh '{existing_assignee}'. "
                         f"Agar tidak bertabrakan, perubahan diblokir."
@@ -1331,20 +1457,32 @@ def update_case(case_id):
                     "error": "Konflik status & disposisi: Disposisi akhir tidak boleh berstatus OPEN."
                 }), 400
 
-            if assign_to_current_user and actor_name:
+            explicit_assignee_provided = "assignee" in payload
+            if is_privileged and explicit_assignee_provided:
+                raw_target_assignee = str(payload.get("assignee") or "").strip()[:128]
+                assignee = raw_target_assignee if raw_target_assignee else "Unassigned"
+            elif assign_to_current_user and actor_name:
                 assignee = actor_name
-            elif "assignee" in payload:
-                assignee = actor_name or str(payload.get("assignee", "")).strip()[:128]
+            elif explicit_assignee_provided:
+                req_assignee = str(payload.get("assignee") or "").strip()[:128]
+                if (
+                    req_assignee
+                    and req_assignee.lower() not in {existing_assignee.lower(), actor_name.lower()}
+                ):
+                    return jsonify({
+                        "ok": False,
+                        "error": "Akses ditolak: Hanya Admin dan Supervisor yang dapat menugaskan ulang penyelidik.",
+                    }), 403
+                assignee = req_assignee or actor_name or case.get("assignee")
             else:
                 assignee = case.get("assignee")
 
-            notes = (
-                str(payload.get("notes", "")).strip()[:20000] or None
-                if "notes" in payload else case.get("notes")
-            )
-
             linked_alerts_updated = 0
-            if assign_to_current_user and actor_name:
+            should_sync_alerts = (
+                (assign_to_current_user and actor_name)
+                or (is_privileged and explicit_assignee_provided)
+            )
+            if should_sync_alerts:
                 alert_ids = _collect_case_alert_ids(case)
                 acct_id = str(case.get("account_id") or "").strip()
                 where_parts = []
@@ -1358,20 +1496,45 @@ def update_case(case_id):
                     where_params.append(acct_id)
 
                 if where_parts:
+                    target_assignee_val = assignee or "Unassigned"
+                    is_unassigned_target = target_assignee_val.lower() in {"", "unassigned", "none", "null"}
                     set_clauses = ["assignee = %s"]
-                    set_params = [assignee or "Unassigned"]
-                    if actor_user_id:
+                    set_params = ["Unassigned" if is_unassigned_target else target_assignee_val]
+
+                    if is_unassigned_target:
+                        set_clauses.append("user_id = NULL")
+                    elif is_privileged and explicit_assignee_provided:
+                        cur.execute(
+                            "SELECT user_id FROM users WHERE LOWER(TRIM(name)) = LOWER(%s) LIMIT 1",
+                            (target_assignee_val,),
+                        )
+                        matched_user = cur.fetchone()
+                        if matched_user and matched_user.get("user_id"):
+                            set_clauses.append("user_id = %s")
+                            set_params.append(matched_user["user_id"])
+                        else:
+                            set_clauses.append("user_id = NULL")
+                    elif actor_user_id:
                         set_clauses.append("user_id = %s")
                         set_params.append(actor_user_id)
+
                     synced_alert_status = _map_case_status_to_alert_status(status, disposition)
                     if synced_alert_status:
                         set_clauses.append("status = %s")
                         set_params.append(synced_alert_status)
+                    elif is_unassigned_target and status == "OPEN":
+                        set_clauses.append("status = 'OPEN'")
+
                     cur.execute(
                         f"UPDATE alerts SET {', '.join(set_clauses)} WHERE ({' OR '.join(where_parts)})",
                         set_params + where_params,
                     )
                     linked_alerts_updated = int(cur.rowcount or 0)
+
+            notes = (
+                str(payload.get("notes", "")).strip()[:20000] or None
+                if "notes" in payload else case.get("notes")
+            )
 
             if new_priority:
                 cur.execute("""
@@ -1403,7 +1566,7 @@ def update_case(case_id):
 
 
 @dashboard_bp.post("/api/cases/<case_id>/release")
-@require_roles("admin", "analyst", "investigator", "supervisor")
+@require_roles("admin", "investigator", "supervisor")
 def release_case(case_id):
     """Releases an active assigned case and linked alerts back to Unassigned."""
     payload = request.get_json(silent=True) or {}
@@ -1445,6 +1608,12 @@ def release_case(case_id):
             )
             existing_assignee = str(case.get("assignee") or "").strip()
             existing_status = str(case.get("status") or "OPEN").strip().upper()
+
+            if existing_status == "ESCALATED" and actor_role not in {"admin", "supervisor"}:
+                return jsonify({
+                    "ok": False,
+                    "error": "Akses ditolak: Kasus berstatus ESCALATED hanya dapat dilepas oleh Admin atau Supervisor.",
+                }), 403
 
             if expected_updated_at and db_updated_str and expected_updated_at != db_updated_str:
                 return jsonify({
@@ -1903,13 +2072,17 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 "ok": True,
                 "total_accounts": int(total_count),
                 "page": page,
+                "limit": limit,
                 "page_size": limit,
                 "total_pages": int(total_pages),
+                "dataset_type": type_filter or "ALL",
+                "effective_detection_type": type_filter or "ALL",
                 "accounts": rows,
             }, 200
 
 
 @dashboard_bp.get("/api/alerts/critical-accounts")
+@dashboard_bp.get("/api/alerts/accounts")
 def critical_accounts():
     """Aggregates accounts with alerts, optionally filtered by priority."""
     if not MYSQL_AVAILABLE:

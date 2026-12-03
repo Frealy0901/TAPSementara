@@ -6,14 +6,14 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 
-# Frontend Paths
+# Frontend & Assets Paths
 FRONTEND_DIR = PROJECT_ROOT / "Frontend" if (PROJECT_ROOT / "Frontend").exists() else PROJECT_ROOT / "frontend"
-DASHBOARD_DIR = FRONTEND_DIR / "dashboard"
-if (DASHBOARD_DIR / "dashboard_antigrafity.html").exists():
-    DASHBOARD_FILE = "dashboard_antigrafity.html"
-else:
-    DASHBOARD_FILE = "dashboard-fcip.html"
-DASHBOARD_PATH = DASHBOARD_DIR / DASHBOARD_FILE
+ASSETS_DIR = (
+    PROJECT_ROOT / "Assets"
+    if (PROJECT_ROOT / "Assets").exists()
+    else (PROJECT_ROOT / "assets" if (PROJECT_ROOT / "assets").exists() else FRONTEND_DIR / "assets")
+)
+PAGES_DIR = FRONTEND_DIR / "pages"
 
 # Database & Dataset Paths
 DATABASE_DIR = PROJECT_ROOT / "database"
@@ -27,6 +27,8 @@ FRAUD_DIR = DATASET_DIR / "fraud"
 
 # Dynamic Staging Uploads
 STAGING_DIR = TRANSACTION_DIR / "staging_uploads"
+if not STAGING_DIR.exists() and (PROJECT_ROOT / "data" / "staging_uploads").exists():
+    STAGING_DIR = PROJECT_ROOT / "data" / "staging_uploads"
 REGISTRY_PATH = STAGING_DIR / "dataset_registry.json"
 
 # Models Directory
@@ -35,18 +37,21 @@ AML_MODELS_DIR = MODELS_DIR / "aml"
 FRAUD_MODELS_DIR = MODELS_DIR / "fraud"
 
 # Fraud Model Paths (Isolation Forest)
-FRAUD_PRIMARY_MODEL_PATH = AML_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
-if not FRAUD_PRIMARY_MODEL_PATH.exists():
-    FRAUD_PRIMARY_MODEL_PATH = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
+FRAUD_PRIMARY_MODEL_PATH = FRAUD_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
+FRAUD_ALT_MODEL_PATH = AML_MODELS_DIR / "fcip_fraud_isolation_forest_pipeline.joblib"
 FRAUD_LEGACY_MODEL_PATH = PROJECT_ROOT / "models" / "fcip_fraud_isolation_forest_pipeline.joblib"
 if FRAUD_PRIMARY_MODEL_PATH.exists():
     FRAUD_MODEL_PATH = FRAUD_PRIMARY_MODEL_PATH
+elif FRAUD_ALT_MODEL_PATH.exists():
+    FRAUD_MODEL_PATH = FRAUD_ALT_MODEL_PATH
 elif FRAUD_LEGACY_MODEL_PATH.exists():
     FRAUD_MODEL_PATH = FRAUD_LEGACY_MODEL_PATH
 else:
     FRAUD_MODEL_PATH = FRAUD_PRIMARY_MODEL_PATH
 
 FRAUD_METRICS_PATH = FRAUD_MODELS_DIR / "fcip_fraud_metrics.json"
+if not FRAUD_METRICS_PATH.exists():
+    FRAUD_METRICS_PATH = AML_MODELS_DIR / "fcip_fraud_metrics.json"
 if not FRAUD_METRICS_PATH.exists():
     FRAUD_METRICS_PATH = PROJECT_ROOT / "models" / "fcip_fraud_metrics.json"
 

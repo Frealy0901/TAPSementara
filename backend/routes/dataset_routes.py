@@ -92,11 +92,12 @@ def list_datasets():
 
 
 @dataset_bp.get("/api/datasets/recent")
+@dataset_bp.get("/api/data-operations/recent-datasets")
+@dataset_bp.get("/api/datasets/active")
 def recent_datasets():
     """Returns recent fraud and AML datasets from staging registry and MariaDB upload_batches."""
+    category = (request.args.get("category") or "").strip().lower()
     reg = read_registry()
-    fraud_datasets = []
-    aml_datasets = []
     all_datasets = []
     seen_ids = set()
 
@@ -106,11 +107,13 @@ def recent_datasets():
         seen_ids.add(d_id)
         if status in ("PROCESSED", "SUCCESS", "VALIDATED"):
             status = "COMPLETED"
+        rows_int = int(total_rows or 0)
         item = {
             "upload_id": d_id,
             "dataset_name": name,
             "dataset_type": d_type,
-            "total_rows": int(total_rows or 0),
+            "total_rows": rows_int,
+            "total_transactions": rows_int,
             "file_count": int(file_count or 1),
             "upload_date": str(upload_date or "")[:19].replace("T", " "),
             "processing_status": status,
@@ -119,16 +122,12 @@ def recent_datasets():
             "is_new": False,
         }
         all_datasets.append(item)
-        if d_type in {"FRAUD", "DUAL", "FRAUD & AML"}:
-            fraud_datasets.append(item)
-        if d_type in {"AML", "DUAL", "FRAUD & AML"}:
-            aml_datasets.append(item)
 
     for r in reg:
         d_id = str(r.get("dataset_id") or r.get("upload_id") or "")
         name = str(r.get("dataset_name") or r.get("filename") or d_id)
         d_type = (r.get("dataset_type") or r.get("type") or "AML").upper()
-        if "FRAUD" in name.upper() or "FRAUD" in str(r.get("category", "")).upper():
+        if d_type != "DUAL" and ("FRAUD" in name.upper() or "FRAUD" in str(r.get("category", "")).upper()):
             d_type = "FRAUD"
         status = str(r.get("processing_status") or "COMPLETED").upper()
         _add_item(
@@ -138,7 +137,7 @@ def recent_datasets():
             r.get("rows") or r.get("total_rows") or 0,
             r.get("uploaded_at") or r.get("created_at") or "",
             status,
-            r.get("total_files") or 1,
+            r.get("total_files") or (5 if d_type in {"FRAUD", "DUAL"} else 1),
         )
 
     try:
@@ -174,18 +173,31 @@ def recent_datasets():
     except Exception:
         pass
 
+    all_datasets.sort(key=lambda item: item.get("upload_date") or "", reverse=True)
+    fraud_datasets = [item for item in all_datasets if item["dataset_type"] in {"FRAUD", "DUAL", "FRAUD & AML"}]
+    aml_datasets = [item for item in all_datasets if item["dataset_type"] in {"AML", "DUAL", "FRAUD & AML"}]
+
     if fraud_datasets:
         fraud_datasets[0]["is_latest"] = True
     if aml_datasets:
         aml_datasets[0]["is_latest"] = True
 
+    if category == "aml":
+        filtered_datasets = aml_datasets
+    elif category == "fraud":
+        filtered_datasets = fraud_datasets
+    else:
+        filtered_datasets = all_datasets
+
     return jsonify({
         "ok": True,
+        "count": len(filtered_datasets),
         "fraud_datasets": fraud_datasets,
         "aml_datasets": aml_datasets,
-        "datasets": all_datasets,
+        "datasets": filtered_datasets,
         "default_fraud_upload_id": fraud_datasets[0]["upload_id"] if fraud_datasets else None,
         "default_aml_upload_id": aml_datasets[0]["upload_id"] if aml_datasets else None,
+        "default_active_upload_id": filtered_datasets[0]["upload_id"] if filtered_datasets else None,
     })
 
 
@@ -239,19 +251,26 @@ def detect_datasets():
     if error:
         return jsonify({"ok": False, "error": error}), status
 
-    transaction_validation = frames.get("transaction")
+    has_tx = "transaction" in frames
+    has_fraud_4 = all(k in frames for k in ("account", "customer", "device", "merchant"))
     invalid_files = [
         f"{item['filename']}: {'; '.join(item['validation']['errors'])}"
         for item in files
         if not item["validation"]["ok"]
     ]
-    can_execute = transaction_validation is not None and not invalid_files
-    if transaction_validation is None:
-        reason = "Sertakan dataset transaksi untuk menjalankan deteksi AML dan Fraud."
+    can_execute = (has_tx or has_fraud_4) and not invalid_files
+    if has_tx and not invalid_files:
+        pipeline_mode = "DUAL"
+        reason = None
+    elif has_fraud_4 and not invalid_files:
+        pipeline_mode = "FRAUD_ONLY"
+        reason = None
     elif invalid_files:
+        pipeline_mode = "INCOMPLETE"
         reason = "Perbaiki data: " + " | ".join(invalid_files)
     else:
-        reason = None
+        pipeline_mode = "INCOMPLETE"
+        reason = "Sertakan dataset transaksi untuk menjalankan deteksi AML dan Fraud (atau 4 dataset relasional Fraud: customer, account, device, merchant)."
 
     return jsonify({
         "ok": True,
@@ -262,7 +281,7 @@ def detect_datasets():
             "missing_columns": item["validation"]["errors"],
             "row_count": item["row_count"],
         } for item in files],
-        "pipeline_mode": "DUAL" if can_execute else "INCOMPLETE",
+        "pipeline_mode": pipeline_mode,
         "can_execute": can_execute,
         "validation_reason": reason,
         "relational_summary": {"overall_valid": can_execute},
@@ -301,7 +320,7 @@ def upload_dataset():
     current_usr = get_current_user()
     if current_usr:
         r = str(current_usr.get("role", "")).lower()
-        if r not in ["admin", "analyst", "data_engineer"]:
+        if r not in ["admin", "analyst", "supervisor", "data_engineer"]:
             return jsonify({"ok": False, "error": f"Akses ditolak: role '{r}' tidak diizinkan mengunggah dataset."}), 403
         if r == "investigator":
             return jsonify({"ok": False, "error": "Peran Investigator dilarang mengunggah dataset."}), 403
@@ -510,7 +529,7 @@ def unified_upload():
     current_usr = get_current_user()
     if current_usr:
         role = str(current_usr.get("role", "")).lower()
-        if role not in {"admin", "analyst", "data_engineer"}:
+        if role not in {"admin", "analyst", "supervisor", "data_engineer"}:
             return jsonify({"ok": False, "error": f"Akses ditolak: role '{role}' tidak diizinkan mengunggah dataset."}), 403
 
     auto_process = request.form.get("auto_process", "true").strip().lower()
@@ -524,7 +543,9 @@ def unified_upload():
     if error:
         return jsonify({"ok": False, "error": error}), status
     transaction = frames.get("transaction")
-    if transaction is None:
+    has_fraud_4 = all(k in frames for k in ("account", "customer", "device", "merchant"))
+    aml_batch_id = (request.form.get("aml_batch_id") or "").strip() or None
+    if transaction is None and not has_fraud_4:
         return jsonify({"ok": False, "error": "Dataset transaksi wajib disertakan untuk scoring AML dan Fraud."}), 400
 
     validation_errors = [
@@ -547,17 +568,17 @@ def unified_upload():
         (STAGING_DIR / stored_name).write_bytes(item["raw"])
         safe_names.append(stored_name)
 
-    def save_registry(processing_status, aml_status, fraud_status, aml_stats=None, fraud_stats=None):
+    def save_registry(processing_status, aml_status, fraud_status, aml_stats=None, fraud_stats=None, dtype="DUAL", row_count=0):
         entry = {
             "dataset_id": batch_id,
             "upload_id": batch_id,
             "dataset_name": dataset_name,
-            "dataset_type": "DUAL",
-            "category": "DUAL",
+            "dataset_type": dtype,
+            "category": dtype,
             "filename": ", ".join(safe_names),
             "filenames": safe_names,
             "total_files": len(files),
-            "rows": int(len(transaction)),
+            "rows": int(row_count),
             "uploaded_at": uploaded_at,
             "user_id": user_id,
             "processing_status": processing_status,
@@ -570,6 +591,62 @@ def unified_upload():
         registry.insert(0, entry)
         write_registry(registry)
 
+    if transaction is None and has_fraud_4:
+        try:
+            from backend.fraud.processor import execute_fraud_pipeline
+
+            fraud_result = execute_fraud_pipeline(
+                frames=frames,
+                user_id=user_id,
+                batch_id=batch_id,
+                dataset_name=dataset_name,
+                aml_batch_id=aml_batch_id,
+            )
+        except Exception as exc:
+            save_registry("FAILED", "NOT_RUN", "FAILED", dtype="FRAUD")
+            return jsonify({"ok": False, "error": f"Fraud scoring gagal: {exc}", "batch_id": batch_id}), 500
+
+        if not fraud_result.get("ok"):
+            save_registry("FAILED", "NOT_RUN", "FAILED", None, fraud_result, dtype="FRAUD")
+            return jsonify({
+                "ok": False,
+                "error": fraud_result.get("error", "Fraud scoring gagal."),
+                "details": fraud_result.get("details"),
+                "batch_id": batch_id,
+            }), 422
+
+        total_tx = int(fraud_result.get("total_transactions", 0))
+        save_registry("COMPLETED", "NOT_RUN", "COMPLETED", None, fraud_result, dtype="FRAUD", row_count=total_tx)
+        sample_transactions = [
+            {
+                "transaction_id": str(row.get("transaction_id", "")),
+                "account_id": str(row.get("account_id", "")),
+                "amount_idr": float(row.get("amount_idr") or 0.0),
+                "channel": str(row.get("channel") or "MOBILE_APP"),
+                "aml_score": 0.0,
+                "fraud_score": float(row.get("fraud_score") or 0.0),
+                "risk_level": str(row.get("risk_level") or "LOW"),
+                "rules_triggered": row.get("rules_triggered", "NONE"),
+            }
+            for row in fraud_result.get("sample_transactions", [])[:15]
+        ]
+        return jsonify({
+            "ok": True,
+            "message": f"Berhasil memproses {total_tx:,} transaksi melalui pipeline Fraud (sumber AML: {fraud_result.get('source_aml_dataset_name', aml_batch_id or 'terkini')}).",
+            "batch_id": batch_id,
+            "upload_type": "FRAUD",
+            "total_transactions": total_tx,
+            "overall_status": "COMPLETED",
+            "aml_status": "NOT_RUN",
+            "aml_suspicious": 0,
+            "aml_alerts_created": 0,
+            "fraud_status": "COMPLETED",
+            "fraud_detected": fraud_result.get("predicted_suspicious", 0),
+            "fraud_alerts_created": fraud_result.get("fraud_alerts_created", 0),
+            "sample_transactions": sample_transactions,
+        }), 201
+
+    tx_rows = int(len(transaction))
     try:
         scored, aml_stats = score_and_integrate_dataset(
             transaction,
@@ -578,7 +655,7 @@ def unified_upload():
             persist=False,
         )
     except Exception as exc:
-        save_registry("FAILED", "FAILED", "NOT_RUN")
+        save_registry("FAILED", "FAILED", "NOT_RUN", row_count=tx_rows)
         return jsonify({"ok": False, "error": f"AML scoring gagal: {exc}", "batch_id": batch_id}), 503
 
     try:
@@ -591,11 +668,11 @@ def unified_upload():
             dataset_name=dataset_name,
         )
     except Exception as exc:
-        save_registry("PARTIAL", "NOT_SAVED", "FAILED", aml_stats)
+        save_registry("PARTIAL", "NOT_SAVED", "FAILED", aml_stats, row_count=tx_rows)
         return jsonify({"ok": False, "partial": True, "error": f"Fraud scoring gagal: {exc}", "batch_id": batch_id}), 500
 
     if not fraud_result.get("ok"):
-        save_registry("FAILED", "NOT_SAVED", "FAILED", aml_stats, fraud_result)
+        save_registry("FAILED", "NOT_SAVED", "FAILED", aml_stats, fraud_result, row_count=tx_rows)
         return jsonify({
             "ok": False,
             "error": fraud_result.get("error", "Fraud scoring gagal."),
@@ -607,7 +684,7 @@ def unified_upload():
         persist_scored_upload(scored)
         aml_alerts_created = _persist_aml_predictions(scored, batch_id, dataset_name, user_id)
     except Exception as exc:
-        save_registry("PARTIAL", "FAILED", "COMPLETED", aml_stats, fraud_result)
+        save_registry("PARTIAL", "FAILED", "COMPLETED", aml_stats, fraud_result, row_count=tx_rows)
         return jsonify({
             "ok": False,
             "partial": True,
@@ -615,7 +692,7 @@ def unified_upload():
             "batch_id": batch_id,
         }), 500
 
-    save_registry("COMPLETED", "COMPLETED", "COMPLETED", aml_stats, fraud_result)
+    save_registry("COMPLETED", "COMPLETED", "COMPLETED", aml_stats, fraud_result, row_count=tx_rows)
     fraud_samples = {
         row["transaction_id"]: row
         for row in fraud_result.get("sample_transactions", [])
@@ -772,6 +849,35 @@ def upload_fraud():
         "batch_id": batch_id,
         "pipeline_result": frontend_pipeline_result
     }), 201
+
+
+@dataset_bp.post("/api/fraud/process")
+def process_fraud_batch():
+    """Executes Fraud Isolation Forest scoring against an existing AML batch."""
+    try:
+        from backend.fraud.processor import execute_fraud_pipeline
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Modul Fraud processor tidak tersedia: {exc}"}), 500
+
+    payload = request.get_json(silent=True) or {}
+    batch_id = str(payload.get("batch_id") or "").strip() or None
+    try:
+        threshold = float(payload.get("threshold", 0.5))
+    except (ValueError, TypeError):
+        threshold = 0.5
+    if not 0 <= threshold <= 1:
+        return jsonify({"ok": False, "error": "threshold harus antara 0 dan 1."}), 400
+
+    current_usr = get_current_user()
+    user_id = current_usr.get("user_id") if current_usr else "usr_admin"
+    res = execute_fraud_pipeline(
+        frames={},
+        user_id=user_id,
+        dataset_name=f"Fraud Re-score ({batch_id or 'Latest AML'})",
+        threshold=threshold,
+        aml_batch_id=batch_id,
+    )
+    return jsonify(res), (200 if res.get("ok") else 422)
 
 
 @dataset_bp.get("/api/fraud/batches")

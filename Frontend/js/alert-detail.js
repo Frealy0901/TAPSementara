@@ -145,10 +145,16 @@ document.addEventListener('DOMContentLoaded', () => {
       await API.updateAlertStatus(activeAlert.id, 'UNDER INVESTIGATION').catch(() => {});
     }
     toast(`Alert ${activeAlert?.id} berhasil dieskalasi ke Case Investigation!`, 'ok');
-    setTimeout(() => window.location.href = '/cases', 600);
+    if (!window.FCIP_GLOBAL?.canAccessView || window.FCIP_GLOBAL.canAccessView('cases')) {
+      setTimeout(() => window.location.href = '/cases', 600);
+    }
   });
 
   $('#draftCurrentStrBtn')?.addEventListener('click', () => {
+    if (window.FCIP_GLOBAL?.canAccessView && !window.FCIP_GLOBAL.canAccessView('reporting')) {
+      toast('Akses ditolak: role Anda tidak memiliki akses ke Reporting.', 'err');
+      return;
+    }
     toast(`Draf STR untuk ${activeAlert?.id} dibuat di menu Reporting.`, 'ok');
     setTimeout(() => window.location.href = '/reporting', 600);
   });

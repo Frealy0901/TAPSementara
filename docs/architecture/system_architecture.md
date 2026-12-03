@@ -8,8 +8,8 @@ Dokumen ini menjelaskan rancangan arsitektur tingkat tinggi (high-level architec
 
 ```
                   +-------------------------------------------------+
-                  |          Browser Client (SPA HTML/CSS/JS)       |
-                  |     frontend/dashboard/dashboard-fcip.html       |
+                  |         Browser Client (Jinja2/HTML/CSS/JS)     |
+                  |                Frontend/pages/                  |
                   +-----------------------+-------------------------+
                                           |
                                 HTTP / REST API (Port 5001)

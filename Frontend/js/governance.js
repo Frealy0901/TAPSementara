@@ -149,23 +149,32 @@ function renderRbacMatrix() {
   if (!tbody) return;
 
   const matrix = [
-    { role: 'Administrator', code: 'admin', badge: 'cyan', viewAlerts: true, setRules: true, approveDec: true, manageRules: true, reports: true, adminSettings: true, auditRead: true },
-    { role: 'AML Investigator', code: 'investigator', badge: 'blue', viewAlerts: true, setRules: false, approveDec: true, manageRules: false, reports: true, adminSettings: false, auditRead: true },
-    { role: 'AML Analyst', code: 'analyst', badge: 'green', viewAlerts: true, setRules: true, approveDec: false, manageRules: false, reports: true, adminSettings: false, auditRead: false },
-    { role: 'Supervisor', code: 'supervisor', badge: 'amber', viewAlerts: true, setRules: true, approveDec: true, manageRules: true, reports: true, adminSettings: false, auditRead: true },
-    { role: 'Compliance Auditor', code: 'auditor', badge: 'gray', viewAlerts: true, setRules: false, approveDec: false, manageRules: false, reports: true, adminSettings: false, auditRead: true }
+    { role: 'Administrator', code: 'admin', badge: 'cyan', dashboardAlerts: true, caseMgmt: true, escalateAssign: true, dataOps: true, reporting: true, userAdmin: true, govAuditRead: true },
+    { role: 'Supervisor', code: 'supervisor', badge: 'amber', dashboardAlerts: true, caseMgmt: true, escalateAssign: true, dataOps: true, reporting: true, userAdmin: false, govAuditRead: false },
+    { role: 'Investigator', code: 'investigator', badge: 'blue', dashboardAlerts: true, caseMgmt: true, escalateAssign: false, dataOps: false, reporting: true, userAdmin: false, govAuditRead: false },
+    { role: 'Analyst', code: 'analyst', badge: 'green', dashboardAlerts: true, caseMgmt: false, escalateAssign: false, dataOps: false, reporting: false, userAdmin: false, govAuditRead: false },
+    { role: 'Compliance Auditor', code: 'auditor', badge: 'gray', dashboardAlerts: 'ro', caseMgmt: 'ro', escalateAssign: false, dataOps: 'ro', reporting: 'ro', userAdmin: false, govAuditRead: 'ro' }
   ];
+
+  const cell = (val) => {
+    if (val === 'ro') {
+      return '<span style="color:var(--amber);font-weight:600">✓ <small style="font-size:9px">(Read-Only)</small></span>';
+    }
+    return val
+      ? '<span style="color:var(--green);font-weight:700">✓</span>'
+      : '<span style="color:var(--muted)">—</span>';
+  };
 
   tbody.innerHTML = matrix.map(m => `
     <tr>
       <td><strong>${m.role}</strong> <span class="tag ${m.badge}" style="font-size:9px">${m.code.toUpperCase()}</span></td>
-      <td>${m.viewAlerts ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.setRules ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.approveDec ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.manageRules ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.reports ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.adminSettings ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
-      <td>${m.auditRead ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--muted)">—</span>'}</td>
+      <td>${cell(m.dashboardAlerts)}</td>
+      <td>${cell(m.caseMgmt)}</td>
+      <td>${cell(m.escalateAssign)}</td>
+      <td>${cell(m.dataOps)}</td>
+      <td>${cell(m.reporting)}</td>
+      <td>${cell(m.userAdmin)}</td>
+      <td>${cell(m.govAuditRead)}</td>
     </tr>
   `).join('');
 }

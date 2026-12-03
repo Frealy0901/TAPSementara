@@ -6,8 +6,8 @@ Antarmuka dasbor interaktif berbasis Single Page Application (SPA) modern yang m
 
 ## 🎨 Komponen Antarmuka
 
-- **`dashboard/dashboard-fcip.html`**:
-  Template utama dashboard FCIP. Memuat:
+- **`pages/` (`base.html`, `dashboard.html`, `alert-queue.html`, `alert-detail.html`, `case-management.html`, `rule-management.html`, `data-operations.html`, `reporting.html`, `governance.html`)**:
+  Template Jinja2 modular untuk seluruh antarmuka FCIP. Memuat:
   1. **Authentication Shell**: Form login interaktif, pendaftaran akun baru, dan pemulihan kata sandi.
   2. **Operations Overview**: Kartu metrik transaksi, rasio fraud, transaksi berisiko tinggi, dan grafik distribusi risiko.
   3. **Dual Monitoring Pipeline**:

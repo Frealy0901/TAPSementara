@@ -61,11 +61,7 @@
       </select>
       <select class="field-select" id="caseAssigneeFilter">
         <option value="">Assignee: Anyone</option>
-        <option>Andi Saputra</option>
-        <option>Dina Permata</option>
-        <option>Rizky Pratama</option>
-        <option>Maya Putri</option>
-        <option>Unassigned</option>
+        <option value="Unassigned">Unassigned</option>
       </select>
       <select class="field-select" id="caseDetectionFilter">
         <option value="">Detection: All</option>
@@ -173,13 +169,7 @@
           </div>
           <div>
             <label class="field-label" for="editCaseAssignee">Penyelidik Ditugaskan</label>
-            <select class="field-select" id="editCaseAssignee" disabled style="width:100%;opacity:0.85;cursor:not-allowed">
-              <option value="Andi Saputra">Andi Saputra (Lead AML)</option>
-              <option value="Dina Permata">Dina Permata (Senior Investigator)</option>
-              <option value="Rizky Pratama">Rizky Pratama (Fraud Analyst)</option>
-              <option value="Maya Putri">Maya Putri (Compliance Officer)</option>
-              <option value="Taufik Hidayat">Taufik Hidayat (Investigator)</option>
-              <option value="Administrator FCIP">Administrator FCIP</option>
+            <select class="field-select" id="editCaseAssignee" disabled style="width:100%">
               <option value="Unassigned">Unassigned (Belum Ditugaskan)</option>
             </select>
             <small id="editCaseAssigneeHint" class="muted" style="font-size:10px;display:block;margin-top:4px">Otomatis ditugaskan ke akun yang sedang login saat menyimpan perubahan.</small>

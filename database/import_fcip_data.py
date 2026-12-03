@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from database.db import get_raw_connection, DB_NAME, query_one
 
 DATA_DIR = ROOT / "data"
-MODELS_DIR = ROOT / "models"
+MODELS_DIR = ROOT / "backend" / "models"
 STAGING_DIR = DATA_DIR / "staging_uploads"
 
 
@@ -379,9 +379,9 @@ def import_model_versions(conn) -> int:
     ON DUPLICATE KEY UPDATE model_name=VALUES(model_name), metrics_json=VALUES(metrics_json)
     """
     aml_metrics = {}
-    aml_metrics_path = ROOT / "AML_RANDOM_FOREST_METRICS.json"
+    aml_metrics_path = MODELS_DIR / "aml" / "fcip_model_metrics.json"
     if not aml_metrics_path.exists():
-        aml_metrics_path = MODELS_DIR / "AML_RANDOM_FOREST_METRICS.json"
+        aml_metrics_path = MODELS_DIR / "aml" / "AML_RANDOM_FOREST_METRICS.json"
     if aml_metrics_path.exists():
         try:
             aml_metrics = json.loads(aml_metrics_path.read_text(encoding="utf-8"))
@@ -389,7 +389,7 @@ def import_model_versions(conn) -> int:
             pass
 
     fraud_metrics = {}
-    fraud_metrics_path = MODELS_DIR / "fcip_model_metrics.json"
+    fraud_metrics_path = MODELS_DIR / "fraud" / "fcip_fraud_metrics.json"
     if fraud_metrics_path.exists():
         try:
             fraud_metrics = json.loads(fraud_metrics_path.read_text(encoding="utf-8"))
@@ -398,7 +398,7 @@ def import_model_versions(conn) -> int:
 
     rows = [
         ("AML_RF_V1", "Random Forest AML Pipeline", "RANDOM_FOREST_AML", "1.0", "backend/models/aml/fcip_aml_random_forest_pipeline.joblib", json.dumps(aml_metrics), 1),
-        ("FRAUD_IF_V1", "Isolation Forest Fraud Detection", "ISOLATION_FOREST_FRAUD", "1.0", "backend/models/aml/fcip_fraud_isolation_forest_pipeline.joblib", json.dumps(fraud_metrics), 1),
+        ("FRAUD_IF_V1", "Isolation Forest Fraud Detection", "ISOLATION_FOREST_FRAUD", "1.0", "backend/models/fraud/fcip_fraud_isolation_forest_pipeline.joblib", json.dumps(fraud_metrics), 1),
     ]
     with conn.cursor() as cur:
         cur.executemany(sql, rows)

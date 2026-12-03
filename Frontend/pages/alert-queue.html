@@ -152,7 +152,7 @@
         </div>
         <div class="button-row">
           <span class="pill-tag" id="acctInvPrimaryAlertTag">Alerts: —</span>
-          <a class="btn secondary small" href="/cases" id="invGoToCasesLink">Buka Case Management</a>
+          <a class="btn secondary small" href="/cases" id="invGoToCasesLink" data-roles="admin,investigator,supervisor,auditor">Buka Case Management</a>
         </div>
       </div>
 
@@ -374,7 +374,7 @@
                   <th>Status</th>
                   <th>Assignee</th>
                   <th>Created</th>
-                  <th>Action</th>
+                  <th id="invCaseHistoryActionCol" data-roles="admin,investigator,supervisor,auditor">Action</th>
                 </tr>
               </thead>
               <tbody id="invCaseHistoryBody"></tbody>

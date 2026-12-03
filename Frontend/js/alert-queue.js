@@ -14,6 +14,14 @@ let searchDebounceTimer = null;
 let lastFilterMismatchMessage = '';
 let alertsFetchSeq = 0;
 
+function canAccessCases() {
+  if (window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.canAccessView === 'function') {
+    return window.FCIP_GLOBAL.canAccessView('cases');
+  }
+  const role = String(document.documentElement.getAttribute('data-fcip-role') || 'analyst').trim().toLowerCase();
+  return role !== 'analyst';
+}
+
 function getSelectedDatasetContext() {
   const datasetSelect = $('#alertDatasetSelector');
   const urlParams = new URLSearchParams(window.location.search);
@@ -518,13 +526,28 @@ function renderCaseActionHeader(activeCase) {
   const badgeEl = $('#invExistingCaseBadge');
   const createBtn = $('#createCaseFromInvestigationBtn');
   const tabCreateBtn = $('#invCreateCaseTabBtn');
+  const goToCasesLink = $('#invGoToCasesLink');
+  const actionHeaderCol = $('#invCaseHistoryActionCol');
+  const allowCases = canAccessCases();
+
+  if (goToCasesLink) {
+    goToCasesLink.style.display = allowCases ? '' : 'none';
+  }
+  if (actionHeaderCol) {
+    actionHeaderCol.style.display = allowCases ? '' : 'none';
+  }
+
   if (activeCase && activeCase.case_id) {
     if (badgeEl) {
       badgeEl.className = 'inv-case-linked-pill';
       badgeEl.style.display = 'inline-flex';
-      badgeEl.innerHTML = `
+      badgeEl.innerHTML = allowCases
+        ? `
         <span>✓ Case Terhubung: <strong>${escapeHtml(activeCase.case_id)}</strong> (${escapeHtml(activeCase.status || 'OPEN')})</span>
         <a href="/cases">Lihat di Case Management ↗</a>
+      `
+        : `
+        <span>✓ Case Terhubung: <strong>${escapeHtml(activeCase.case_id)}</strong> (${escapeHtml(activeCase.status || 'OPEN')})</span>
       `;
     }
     if (createBtn) {
@@ -556,8 +579,13 @@ function renderCaseActionHeader(activeCase) {
 function renderCaseHistoryTable(existingCases) {
   const tbody = $('#invCaseHistoryBody');
   if (!tbody) return;
+  const allowCases = canAccessCases();
+  const actionHeaderCol = $('#invCaseHistoryActionCol');
+  if (actionHeaderCol) {
+    actionHeaderCol.style.display = allowCases ? '' : 'none';
+  }
   if (!existingCases || !existingCases.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted)">Belum ada Case yang dibuat untuk akun ini. Klik <strong>+ Create Case</strong> untuk membuat kasus investigasi baru di MariaDB.</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="${allowCases ? 8 : 7}" style="text-align:center;padding:24px;color:var(--muted)">Belum ada Case yang dibuat untuk akun ini. Klik <strong>+ Create Case</strong> untuk membuat kasus investigasi baru di MariaDB.</td></tr>`;
     return;
   }
   tbody.innerHTML = existingCases.map(c => {
@@ -565,6 +593,9 @@ function renderCaseHistoryTable(existingCases) {
     const dtClass = dt.includes('FRAUD') && dt.includes('AML') ? 'fraud-aml' : dt.includes('FRAUD') ? 'fraud' : 'aml';
     const prio = String(c.priority || c.risk || 'HIGH').toUpperCase();
     const pClass = prio === 'CRITICAL' ? 'critical' : prio === 'HIGH' ? 'high' : prio === 'MEDIUM' ? 'medium' : 'low';
+    const actionCell = allowCases
+      ? `<td><a href="/cases?case_id=${encodeURIComponent(c.case_id)}" class="btn secondary small">Buka di Case Management</a></td>`
+      : '';
     return `
       <tr>
         <td class="mono" style="font-weight:600;color:var(--accent)">${escapeHtml(c.case_id)}</td>
@@ -574,7 +605,7 @@ function renderCaseHistoryTable(existingCases) {
         <td><span class="status ${statusClass(c.status)}">${escapeHtml(c.status || 'OPEN')}</span></td>
         <td>${escapeHtml(c.assignee || 'Unassigned')}</td>
         <td class="muted">${escapeHtml(c.created_at || '—')}</td>
-        <td><a href="/cases?case_id=${encodeURIComponent(c.case_id)}" class="btn secondary small">Buka di Case Management</a></td>
+        ${actionCell}
       </tr>
     `;
   }).join('');

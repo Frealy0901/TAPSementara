@@ -23,7 +23,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from backend.app import app
-from backend.config.paths import DASHBOARD_PATH
+from backend.config.paths import PAGES_DIR
 
 client = app.test_client()
 
@@ -132,10 +132,18 @@ print("Auditor get audit logs:", audit_res.status_code, "Total logs:", len(audit
 assert audit_res.status_code == 200
 
 print("\n=== 9. Frontend HTML Integrity ===")
-assert DASHBOARD_PATH.exists(), f"Dashboard HTML not found at {DASHBOARD_PATH}"
-html_content = DASHBOARD_PATH.read_text(encoding="utf-8")
+assert PAGES_DIR.exists(), f"Frontend pages directory not found at {PAGES_DIR}"
 
-# Verifikasi elemen-elemen DOM autentikasi dan role
+page_routes = ["/", "/dashboard", "/alerts", "/alerts/detail", "/cases", "/rules", "/operations", "/reporting", "/governance"]
+rendered_pages = {}
+for route in page_routes:
+    page_res = client.get(route)
+    assert page_res.status_code == 200, f"Route {route} returned {page_res.status_code}"
+    rendered_pages[route] = page_res.get_data(as_text=True)
+
+combined_html = "\n".join(rendered_pages.values())
+
+# Verifikasi elemen-elemen DOM autentikasi dan role pada template Frontend/pages
 expected_elements = [
     "authShell",
     "authLoginBox",
@@ -146,14 +154,6 @@ expected_elements = [
     "dash-investigator",
     "dash-supervisor",
     "dash-auditor",
-    "view-dashboard",
-    "view-alerts",
-    "view-alert-detail",
-    "view-cases",
-    "view-rules",
-    "view-operations",
-    "view-reporting",
-    "view-governance",
     "quickRoleSwitch",
     "topRoleBadge",
     "auditorBanner",
@@ -164,8 +164,8 @@ expected_elements = [
 ]
 
 for el in expected_elements:
-    assert f'id="{el}"' in html_content or f"id='{el}'" in html_content, f"Missing required element id='{el}'"
+    assert f'id="{el}"' in combined_html or f"id='{el}'" in combined_html, f"Missing required element id='{el}'"
     print(f"✓ Element {el} verified present")
 
-print(f"HTML size: {len(html_content)} chars. All views and role modules verified!")
+print(f"Verified {len(page_routes)} active routes ({len(combined_html)} chars). All views and role modules verified!")
 print("\n>>> ALL 9 VERIFICATION TEST SUITES PASSED SUCCESSFULLY! <<<")

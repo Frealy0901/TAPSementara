@@ -11,13 +11,17 @@
   <link rel="stylesheet" href="/static/css/dataset-selector.css">
   {% block extra_css %}{% endblock %}
   <style>
-    /* Anti-flash RBAC sidebar filtering before JS DOMContentLoaded */
+    /* Anti-flash RBAC sidebar & action filtering before JS DOMContentLoaded */
     .sidebar .nav-item[data-roles] { display: none; }
     html[data-fcip-role="admin"] .sidebar .nav-item[data-roles] { display: flex; }
     html[data-fcip-role="analyst"] .sidebar .nav-item[data-roles*="analyst"] { display: flex; }
     html[data-fcip-role="investigator"] .sidebar .nav-item[data-roles*="investigator"] { display: flex; }
     html[data-fcip-role="supervisor"] .sidebar .nav-item[data-roles*="supervisor"] { display: flex; }
     html[data-fcip-role="auditor"] .sidebar .nav-item[data-roles*="auditor"] { display: flex; }
+    html[data-fcip-role="analyst"] [data-roles]:not([data-roles*="analyst"]),
+    html[data-fcip-role="investigator"] [data-roles]:not([data-roles*="investigator"]),
+    html[data-fcip-role="supervisor"] [data-roles]:not([data-roles*="supervisor"]),
+    html[data-fcip-role="auditor"] [data-roles]:not([data-roles*="auditor"]) { display: none !important; }
   </style>
   <script>
     (function() {
@@ -32,6 +36,33 @@
           if (!knownRoles[role]) role = 'analyst';
           document.documentElement.classList.add('fcip-auth-ready');
           document.documentElement.setAttribute('data-fcip-role', role);
+
+          var roleAllowed = {
+            admin: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 },
+            analyst: { dashboard: 1, alerts: 1 },
+            investigator: { dashboard: 1, alerts: 1, cases: 1, reporting: 1 },
+            supervisor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1 },
+            auditor: { dashboard: 1, alerts: 1, cases: 1, rules: 1, operations: 1, reporting: 1, governance: 1 }
+          };
+          var path = String(window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+          var currentView = (
+            path === '/' || path === '/dashboard'
+          ) ? 'dashboard' : (
+            path === '/alerts' || path === '/alerts/detail'
+          ) ? 'alerts' : (
+            path === '/cases'
+          ) ? 'cases' : (
+            path === '/operations' || path === '/data-operations'
+          ) ? 'operations' : (
+            path === '/reporting'
+          ) ? 'reporting' : (
+            path === '/governance'
+          ) ? 'governance' : (
+            path === '/rules'
+          ) ? 'rules' : '';
+          if (currentView && role !== 'admin' && !(roleAllowed[role] && roleAllowed[role][currentView])) {
+            window.location.replace('/dashboard');
+          }
         } else {
           document.documentElement.classList.add('fcip-auth-guest');
           document.documentElement.removeAttribute('data-fcip-role');
@@ -47,9 +78,8 @@
 
 <div id="authShell" class="auth-shell" style="display:none">
   <div class="auth-card">
-    <div class="auth-brand">
-      <div class="brand-mark">FCIP</div>
-      <div class="brand-name">FINANCIAL CRIME<small>INTELLIGENCE PLATFORM</small></div>
+    <div class="auth-brand" style="justify-content:center;padding-bottom:16px">
+      <img src="/Assets/Logo%20V-TEKI%20HD.png" onerror="this.onerror=null;this.src='/static/assets/v-teki-logo.png?v=2';" alt="V-TEKI IT &amp; Business Consulting" style="max-height:110px;width:auto;max-width:100%;object-fit:contain;display:block;mix-blend-mode:multiply">
     </div>
 
     <!-- LOGIN BOX -->
@@ -107,11 +137,13 @@
         <div class="auth-field">
           <label class="field-label" for="regFullName">Nama Lengkap</label>
           <input class="field" id="regFullName" type="text" placeholder="e.g. Maya Putri" required>
+          <div id="regFullNameError" class="field-error-alert" role="alert"></div>
         </div>
 
         <div class="auth-field">
           <label class="field-label" for="regEmail">Email Institusi</label>
           <input class="field" id="regEmail" type="email" placeholder="nama@fcip.id" required>
+          <div id="regEmailError" class="field-error-alert" role="alert"></div>
         </div>
 
         <div class="form-row">
@@ -131,8 +163,8 @@
         <div class="auth-field">
           <label class="field-label" for="regRole">Role yang Diajukan</label>
           <select class="field-select" id="regRole" required>
-            <option value="analyst">AML Analyst (Data Operations &amp; AI Model)</option>
-            <option value="investigator">AML Investigator (Alerts &amp; Case Investigation)</option>
+            <option value="analyst">Analyst (Data Operations &amp; AI Model)</option>
+            <option value="investigator">Investigator (Alerts &amp; Case Investigation)</option>
             <option value="supervisor">Supervisor (Pengawasan Tim &amp; Approvals)</option>
             <option value="auditor">Auditor (Compliance Audit &amp; Read-Only)</option>
             <option value="admin">Administrator (Tata Kelola &amp; User Approval)</option>
@@ -200,7 +232,7 @@
         <span class="nav-icon">◫</span>Case Management<span class="nav-count">8</span>
       </a>
       <!-- Rule Management hidden from UI navigation as per directive; internal audit endpoints preserved -->
-      <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,analyst,auditor">
+      <a class="nav-item {% if active_page == 'operations' %}active{% endif %}" href="/operations" data-view="operations" data-roles="admin,supervisor,auditor">
         <span class="nav-icon">⌘</span>Data Operations
       </a>
       <a class="nav-item {% if active_page == 'reporting' %}active{% endif %}" href="/reporting" data-view="reporting" data-roles="admin,investigator,supervisor,auditor">
@@ -235,9 +267,9 @@
         var role = String((u && u.role) || 'analyst').trim().toLowerCase();
         var roleLabels = {
           admin: 'Administrator',
-          analyst: 'AML Analyst',
-          investigator: 'AML Investigator',
-          supervisor: 'AML Supervisor',
+          analyst: 'Analyst',
+          investigator: 'Investigator',
+          supervisor: 'Supervisor',
           auditor: 'Compliance Auditor'
         };
         var label = roleLabels[role] || roleLabels.analyst;
@@ -268,8 +300,8 @@
           <span class="tag cyan" id="topRoleBadge">ROLE: ADMIN</span>
           <select id="quickRoleSwitch" class="field-select">
             <option value="admin">Admin</option>
-            <option value="analyst">AML Analyst</option>
-            <option value="investigator">AML Investigator</option>
+            <option value="analyst">Analyst</option>
+            <option value="investigator">Investigator</option>
             <option value="supervisor">Supervisor</option>
             <option value="auditor">Auditor (Read-Only)</option>
           </select>

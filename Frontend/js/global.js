@@ -41,22 +41,22 @@ const ROLE_CONFIG = {
     allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting', 'governance'],
   },
   analyst: {
-    label: 'AML Analyst',
+    label: 'Analyst',
     badge: 'ROLE: ANALYST',
     badgeClass: 'green',
-    allowedViews: ['dashboard', 'alerts', 'rules', 'operations'],
+    allowedViews: ['dashboard', 'alerts'],
   },
   investigator: {
-    label: 'AML Investigator',
+    label: 'Investigator',
     badge: 'ROLE: INVESTIGATOR',
     badgeClass: 'blue',
     allowedViews: ['dashboard', 'alerts', 'cases', 'reporting'],
   },
   supervisor: {
-    label: 'AML Supervisor',
+    label: 'Supervisor',
     badge: 'ROLE: SUPERVISOR',
     badgeClass: 'amber',
-    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'reporting'],
+    allowedViews: ['dashboard', 'alerts', 'cases', 'rules', 'operations', 'reporting'],
   },
   auditor: {
     label: 'Compliance Auditor',
@@ -72,6 +72,45 @@ let authToken = null;
 function normalizeRoleKey(rawRole) {
   const role = String(rawRole || 'analyst').trim().toLowerCase();
   return ROLE_CONFIG[role] ? role : 'analyst';
+}
+
+function getCurrentRoleKey() {
+  if (currentUser && currentUser.role) {
+    return normalizeRoleKey(currentUser.role);
+  }
+  const attrRole = document.documentElement.getAttribute('data-fcip-role');
+  return attrRole ? normalizeRoleKey(attrRole) : 'analyst';
+}
+
+function canAccessView(viewName, roleOverride = null) {
+  const role = roleOverride ? normalizeRoleKey(roleOverride) : getCurrentRoleKey();
+  if (role === 'admin') return true;
+  const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.analyst;
+  return (cfg.allowedViews || []).includes(viewName);
+}
+
+function getViewForPath(pathname) {
+  const path = String(pathname || window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (path === '/' || path === '/dashboard') {
+    return 'dashboard';
+  }
+  if (path === '/alerts' || path === '/alerts/detail') return 'alerts';
+  if (path === '/cases') return 'cases';
+  if (path === '/operations' || path === '/data-operations') return 'operations';
+  if (path === '/reporting') return 'reporting';
+  if (path === '/governance') return 'governance';
+  if (path === '/rules') return 'rules';
+  return null;
+}
+
+function enforceCurrentRouteAccess(roleOverride = null) {
+  if (!currentUser) return true;
+  const view = getViewForPath(window.location.pathname);
+  if (view && !canAccessView(view, roleOverride)) {
+    window.location.replace('/dashboard');
+    return false;
+  }
+  return true;
 }
 
 function getStoredAuth() {
@@ -164,11 +203,28 @@ function setAuthAlert(msg, type = 'error') {
   alertEl.style.display = 'block';
 }
 
+function setRegisterAlert(msg, type = 'error') {
+  const alertEl = $('#registerAlert');
+  if (!alertEl) return;
+  if (!msg) {
+    alertEl.style.display = 'none';
+    alertEl.textContent = '';
+    return;
+  }
+  alertEl.className = 'auth-alert ' + type;
+  alertEl.textContent = msg;
+  alertEl.style.display = 'block';
+}
+
 function updateUserUI() {
   if (!currentUser) return;
   const role = normalizeRoleKey(currentUser.role);
   const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.analyst;
   document.documentElement.setAttribute('data-fcip-role', role);
+
+  if (!enforceCurrentRouteAccess(role)) {
+    return;
+  }
 
   // Sidebar profile
   const userNameEl = $('#sidebarUserName');
@@ -193,7 +249,7 @@ function updateUserUI() {
     topRoleBadge.textContent = cfg.badge;
   }
 
-  // Filter sidebar navigation
+  // Filter sidebar navigation & role-gated controls
   const allowed = cfg.allowedViews || [];
   $$('.nav-item').forEach(item => {
     const viewName = item.dataset.view;
@@ -203,6 +259,18 @@ function updateUserUI() {
       } else {
         item.style.display = 'none';
       }
+    }
+  });
+
+  $$('[data-roles]:not(.nav-item)').forEach(el => {
+    const rolesList = String(el.getAttribute('data-roles') || '')
+      .split(',')
+      .map(r => r.trim().toLowerCase())
+      .filter(Boolean);
+    if (role === 'admin' || rolesList.includes(role)) {
+      el.style.removeProperty('display');
+    } else {
+      el.style.display = 'none';
     }
   });
 
@@ -320,6 +388,11 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       const target = btn.dataset.go;
+      const requiredView = target === 'alert-detail' ? 'alerts' : target;
+      if (currentUser && !canAccessView(requiredView)) {
+        toast('Akses ditolak untuk peran sesi Anda saat ini.', 'err');
+        return;
+      }
       if (target === 'alert-detail') window.location.href = '/alerts';
       else if (target === 'alerts') window.location.href = '/alerts';
       else if (target === 'cases') window.location.href = '/cases';
@@ -396,27 +469,171 @@ document.addEventListener('DOMContentLoaded', () => {
     if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
   });
 
-  // Registration Form
+  // Registration Form & real-time duplicate name/email check
   const regForm = $('#registerForm');
   if (regForm) {
+    const regNameEl = $('#regFullName');
+    const regEmailEl = $('#regEmail');
+    const regSubmitBtn = $('#registerSubmitBtn');
+    const regAvailState = {
+      nameExists: false,
+      emailExists: false,
+      lastCheckedName: '',
+      lastCheckedEmail: '',
+      seq: 0
+    };
+    let regAvailTimer = null;
+
+    const setRegFieldError = (inputEl, errorSel, msg) => {
+      const errEl = $(errorSel);
+      if (inputEl) inputEl.classList.toggle('field-invalid', Boolean(msg));
+      if (errEl) {
+        if (msg) {
+          errEl.textContent = msg;
+          errEl.style.display = 'block';
+        } else {
+          errEl.textContent = '';
+          errEl.style.display = 'none';
+        }
+      }
+    };
+
+    const syncRegSubmitDisabled = () => {
+      if (regSubmitBtn) {
+        regSubmitBtn.disabled = Boolean(regAvailState.nameExists || regAvailState.emailExists);
+      }
+    };
+
+    const applyAvailabilityResult = (nameVal, emailVal, nameExists, emailExists) => {
+      const curName = (regNameEl?.value || '').trim().toLowerCase();
+      const curEmail = (regEmailEl?.value || '').trim().toLowerCase();
+      if (curName === nameVal.toLowerCase()) {
+        regAvailState.nameExists = Boolean(nameExists);
+        regAvailState.lastCheckedName = curName;
+        setRegFieldError(
+          regNameEl,
+          '#regFullNameError',
+          nameExists ? 'Nama lengkap sudah terdaftar. Gunakan nama lain.' : ''
+        );
+      }
+      if (curEmail === emailVal.toLowerCase()) {
+        regAvailState.emailExists = Boolean(emailExists);
+        regAvailState.lastCheckedEmail = curEmail;
+        setRegFieldError(
+          regEmailEl,
+          '#regEmailError',
+          emailExists ? 'Email institusi sudah terdaftar. Gunakan email lain.' : ''
+        );
+      }
+      syncRegSubmitDisabled();
+    };
+
+    const runAvailabilityCheck = async () => {
+      const nameVal = (regNameEl?.value || '').trim();
+      const emailVal = (regEmailEl?.value || '').trim().toLowerCase();
+
+      if (!nameVal) {
+        regAvailState.nameExists = false;
+        regAvailState.lastCheckedName = '';
+        setRegFieldError(regNameEl, '#regFullNameError', '');
+      }
+      if (!emailVal) {
+        regAvailState.emailExists = false;
+        regAvailState.lastCheckedEmail = '';
+        setRegFieldError(regEmailEl, '#regEmailError', '');
+      }
+      syncRegSubmitDisabled();
+      if (!nameVal && !emailVal) return;
+
+      const reqSeq = ++regAvailState.seq;
+      try {
+        const res = await API.checkRegisterAvailability(nameVal, emailVal);
+        if (reqSeq !== regAvailState.seq) return;
+        if (res && res.ok) {
+          applyAvailabilityResult(nameVal, emailVal, res.name_exists, res.email_exists);
+        }
+      } catch (err) {
+        // Ignore transient network errors during live check; server will validate on submit
+      }
+    };
+
+    const scheduleAvailabilityCheck = () => {
+      clearTimeout(regAvailTimer);
+      regAvailTimer = setTimeout(runAvailabilityCheck, 250);
+    };
+
+    regNameEl?.addEventListener('input', () => {
+      regAvailState.nameExists = false;
+      setRegFieldError(regNameEl, '#regFullNameError', '');
+      syncRegSubmitDisabled();
+      scheduleAvailabilityCheck();
+    });
+    regNameEl?.addEventListener('blur', runAvailabilityCheck);
+
+    regEmailEl?.addEventListener('input', () => {
+      regAvailState.emailExists = false;
+      setRegFieldError(regEmailEl, '#regEmailError', '');
+      syncRegSubmitDisabled();
+      scheduleAvailabilityCheck();
+    });
+    regEmailEl?.addEventListener('blur', runAvailabilityCheck);
+
     regForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      setRegisterAlert('');
+
+      const fullName = (regNameEl?.value || '').trim();
+      const email = (regEmailEl?.value || '').trim().toLowerCase();
+      const password = $('#regPassword')?.value || '';
+      const confirmPassword = $('#regConfirmPassword')?.value || '';
+
+      if (password !== confirmPassword) {
+        setRegisterAlert('Konfirmasi kata sandi tidak cocok dengan kata sandi.');
+        return;
+      }
+
+      if (
+        fullName.toLowerCase() !== regAvailState.lastCheckedName ||
+        email !== regAvailState.lastCheckedEmail
+      ) {
+        await runAvailabilityCheck();
+      }
+      if (regAvailState.nameExists || regAvailState.emailExists) {
+        setRegisterAlert('Pendaftaran tidak dapat dilanjutkan karena nama atau email sudah terdaftar.');
+        return;
+      }
+
       const payload = {
-        full_name: $('#regFullName')?.value.trim(),
-        email: $('#regEmail')?.value.trim(),
-        password: $('#regPassword')?.value,
+        full_name: fullName,
+        email,
+        password,
         requested_role: $('#regRole')?.value
       };
       try {
         const res = await API.register(payload);
         if (res.ok) {
+          regForm.reset();
+          regAvailState.nameExists = false;
+          regAvailState.emailExists = false;
+          regAvailState.lastCheckedName = '';
+          regAvailState.lastCheckedEmail = '';
+          setRegFieldError(regNameEl, '#regFullNameError', '');
+          setRegFieldError(regEmailEl, '#regEmailError', '');
+          syncRegSubmitDisabled();
+          setRegisterAlert('');
           toast('Pendaftaran berhasil! Akun menunggu persetujuan Administrator.', 'ok');
           showAuthScreen('login');
         } else {
-          setAuthAlert(res.error || 'Pendaftaran gagal.');
+          if (res.name_exists || res.email_exists) {
+            applyAvailabilityResult(fullName, email, res.name_exists, res.email_exists);
+          }
+          setRegisterAlert(res.error || 'Pendaftaran gagal.');
         }
       } catch (err) {
-        setAuthAlert(err.error || 'Gagal tersambung ke server.');
+        if (err && (err.name_exists || err.email_exists)) {
+          applyAvailabilityResult(fullName, email, err.name_exists, err.email_exists);
+        }
+        setRegisterAlert((err && err.error) || 'Gagal tersambung ke server.');
       }
     });
   }
@@ -427,6 +644,10 @@ window.FCIP_GLOBAL = {
   saveAuth,
   clearAuth,
   updateUserUI,
+  normalizeRoleKey,
+  getCurrentRoleKey,
+  canAccessView,
+  enforceCurrentRouteAccess,
   showAuthScreen,
   hideAuthScreen,
   openModal,

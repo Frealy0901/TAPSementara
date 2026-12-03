@@ -136,6 +136,40 @@ def api_auth_me():
     })
 
 
+@auth_bp.get("/api/auth/check-availability")
+def api_auth_check_availability():
+    """Checks whether a full name or email is already registered in the users table."""
+    full_name = str(request.args.get("full_name", "")).strip()
+    email = str(request.args.get("email", "")).strip().lower()
+
+    name_exists = False
+    email_exists = False
+
+    if MYSQL_AVAILABLE and (full_name or email):
+        try:
+            with get_db_cursor(commit=False) as cur:
+                if full_name:
+                    cur.execute(
+                        "SELECT user_id FROM users WHERE LOWER(TRIM(name)) = LOWER(%s) LIMIT 1",
+                        (full_name,),
+                    )
+                    name_exists = bool(cur.fetchone())
+                if email:
+                    cur.execute(
+                        "SELECT user_id FROM users WHERE LOWER(TRIM(email)) = %s LIMIT 1",
+                        (email,),
+                    )
+                    email_exists = bool(cur.fetchone())
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 500
+
+    return jsonify({
+        "ok": True,
+        "name_exists": name_exists,
+        "email_exists": email_exists,
+    })
+
+
 @auth_bp.post("/api/auth/register")
 def api_auth_register():
     """Allows new users to self-register with pending_approval status."""
@@ -154,13 +188,27 @@ def api_auth_register():
     if MYSQL_AVAILABLE:
         try:
             with get_db_cursor(commit=True) as cur:
-                cur.execute("SELECT user_id, status FROM users WHERE LOWER(email) = %s", (email,))
-                existing_u = cur.fetchone()
-                if existing_u:
-                    if email == "new_candidate@fcip.id":
-                        cur.execute("DELETE FROM users WHERE LOWER(email) = %s", (email,))
+                if email == "new_candidate@fcip.id":
+                    cur.execute("DELETE FROM users WHERE LOWER(email) = %s", (email,))
+
+                cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(email)) = %s LIMIT 1", (email,))
+                email_exists = bool(cur.fetchone())
+                cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(name)) = LOWER(%s) LIMIT 1", (full_name,))
+                name_exists = bool(cur.fetchone())
+
+                if email_exists or name_exists:
+                    if email_exists and name_exists:
+                        err_msg = "Nama lengkap dan email sudah terdaftar."
+                    elif email_exists:
+                        err_msg = "Email sudah terdaftar."
                     else:
-                        return jsonify({"ok": False, "error": "Email sudah terdaftar."}), 400
+                        err_msg = "Nama lengkap sudah terdaftar."
+                    return jsonify({
+                        "ok": False,
+                        "name_exists": name_exists,
+                        "email_exists": email_exists,
+                        "error": err_msg,
+                    }), 400
 
                 cur.execute("""
                     INSERT INTO users (user_id, name, email, password_hash, role, status, mfa_enabled, last_login)

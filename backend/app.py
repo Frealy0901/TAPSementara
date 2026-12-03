@@ -5,6 +5,7 @@ dataset integration, and machine learning scoring services.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -15,12 +16,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from flask import Flask, jsonify
 
+from backend.config.paths import FRONTEND_DIR
 from backend.routes.auth_routes import auth_bp
 from backend.routes.dashboard_routes import dashboard_bp
 from backend.routes.dataset_routes import dataset_bp
 from backend.routes.predict_routes import predict_bp
-
-FRONTEND_DIR = PROJECT_ROOT / "Frontend" if (PROJECT_ROOT / "Frontend").exists() else PROJECT_ROOT / "frontend"
 
 app = Flask(
     __name__,
@@ -53,14 +53,18 @@ app.register_blueprint(dashboard_bp)
 app.register_blueprint(dataset_bp)
 app.register_blueprint(predict_bp)
 
+
+def run_server() -> None:
+    """Launch the consolidated FCIP Flask backend server."""
+    host = os.environ.get("FCIP_HOST", "127.0.0.1")
+    port = int(os.environ.get("FCIP_PORT", "5001"))
+    print("=" * 60)
+    print(" FINANCIAL CRIME INTELLIGENCE PLATFORM (FCIP) BACKEND")
+    print(" Environment: Local MariaDB (financial_crime) + Local JWT")
+    print(f" Dashboard URL: http://{host}:{port}/")
+    print("=" * 60)
+    app.run(host=host, port=port, debug=False)
+
+
 if __name__ == "__main__":
-    ml_service_dir = PROJECT_ROOT / "ml-service"
-    if (ml_service_dir / "app_fcip_data_operations_integrated.py").exists():
-        if str(ml_service_dir) not in sys.path:
-            sys.path.insert(0, str(ml_service_dir))
-        from app_fcip_data_operations_integrated import app as integrated_app
-        print("Starting FCIP Integrated Backend on http://127.0.0.1:5001 ...")
-        integrated_app.run(host="127.0.0.1", port=5001, debug=False)
-    else:
-        print("Starting FCIP Modular Backend on http://127.0.0.1:5001 ...")
-        app.run(host="127.0.0.1", port=5001, debug=False)
+    run_server()

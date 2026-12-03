@@ -51,6 +51,12 @@ const API = {
   async register(payload) {
     return this.postJson('/api/auth/register', payload);
   },
+  async checkRegisterAvailability(fullName = '', email = '') {
+    const params = new URLSearchParams();
+    if (fullName) params.set('full_name', fullName);
+    if (email) params.set('email', email);
+    return this.getJson(`/api/auth/check-availability?${params.toString()}`);
+  },
   async getAuthConfig() {
     return this.getJson('/api/auth/config');
   },
@@ -80,6 +86,9 @@ const API = {
   // Cases
   async getCases() {
     return this.getJson('/api/cases');
+  },
+  async getCaseInvestigators() {
+    return this.getJson('/api/cases/investigators');
   },
 
   // Health & Model

@@ -140,6 +140,9 @@ const FCIP_DATASET = (function() {
 
     const hasFraud = fraudDatasets.length > 0 && activeFraudDataset;
     const hasAml = amlDatasets.length > 0 && activeAmlDataset;
+    const canOpenOperations = window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.canAccessView === 'function'
+      ? window.FCIP_GLOBAL.canAccessView('operations')
+      : true;
 
     // Fraud Card HTML
     const fraudCardHtml = `
@@ -194,7 +197,7 @@ const FCIP_DATASET = (function() {
           <div class="dual-selector-empty">
             <span style="font-size:22px">📂</span>
             <div>Belum ada Fraud Dataset yang diproses untuk akun Anda.</div>
-            <a href="/operations" class="btn secondary small">Unggah Fraud Dataset di Data Operations ↗</a>
+            ${canOpenOperations ? '<a href="/operations" class="btn secondary small">Unggah Fraud Dataset di Data Operations ↗</a>' : ''}
           </div>
         `}
       </div>
@@ -253,7 +256,7 @@ const FCIP_DATASET = (function() {
           <div class="dual-selector-empty">
             <span style="font-size:22px">📂</span>
             <div>Belum ada AML Dataset yang diproses untuk akun Anda.</div>
-            <a href="/operations" class="btn secondary small">Unggah AML Dataset di Data Operations ↗</a>
+            ${canOpenOperations ? '<a href="/operations" class="btn secondary small">Unggah AML Dataset di Data Operations ↗</a>' : ''}
           </div>
         `}
       </div>

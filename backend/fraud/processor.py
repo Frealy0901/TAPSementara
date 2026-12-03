@@ -18,18 +18,16 @@ import numpy as np
 import pandas as pd
 import pymysql
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+from backend.config.paths import (
+    PROJECT_ROOT as ROOT,
+    FRAUD_MODEL_PATH,
+)
 from backend.fraud.isolation_forest import FraudIsolationForest
 
-FRAUD_MODEL_PATH = ROOT / "backend" / "models" / "aml" / "fcip_fraud_isolation_forest_pipeline.joblib"
-if not FRAUD_MODEL_PATH.exists():
-    FRAUD_MODEL_PATH = ROOT / "backend" / "models" / "fraud" / "fcip_fraud_isolation_forest_pipeline.joblib"
-if not FRAUD_MODEL_PATH.exists():
-    FRAUD_MODEL_PATH = ROOT / "models" / "fcip_fraud_isolation_forest_pipeline.joblib"
 MODEL_PATH = FRAUD_MODEL_PATH
 
 from backend.fraud.detector import FraudDetector
-from database.db import get_raw_connection
+from backend.utils.db import get_raw_connection
 
 REQUIRED_COLUMNS = {
     "account": ["account_id", "customer_id"],
