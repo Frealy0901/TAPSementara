@@ -200,7 +200,7 @@ def summary():
                         SUM(CASE WHEN UPPER(alert_type) = 'FRAUD' OR UPPER(detection_type) = 'FRAUD' THEN 1 ELSE 0 END) AS fraud_alerts,
                         SUM(CASE WHEN UPPER(alert_type) = 'AML' OR UPPER(detection_type) = 'AML' THEN 1 ELSE 0 END) AS aml_alerts,
                         SUM(CASE WHEN UPPER(alert_type) = 'AML' AND UPPER(status) NOT IN ('CLOSED', 'FALSE POSITIVE') THEN 1 ELSE 0 END) AS aml_open_alerts,
-                        SUM(CASE WHEN is_uploaded = 1 THEN 1 ELSE 0 END) AS uploaded_count
+                        SUM(CASE WHEN is_uploaded = TRUE THEN 1 ELSE 0 END) AS uploaded_count
                     FROM alerts
                     {alert_where}
                 """, alert_params)
@@ -538,9 +538,9 @@ def _alert_report_scope(scope, batch_id, alias="al"):
         conditions.append(risk_condition)
 
     if scope["window"] == "7d":
-        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL 7 DAY")
+        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL '7 days'")
     elif scope["window"] == "30d":
-        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL 30 DAY")
+        conditions.append(f"{alias}.created_at >= NOW() - INTERVAL '30 days'")
     elif scope["window"] == "current_batch":
         if batch_id:
             conditions.append(f"{alias}.upload_batch_id = %s")
@@ -570,9 +570,9 @@ def _case_report_scope(scope, batch_id):
         conditions.append(risk_condition)
 
     if scope["window"] == "7d":
-        conditions.append("i.created_at >= NOW() - INTERVAL 7 DAY")
+        conditions.append("i.created_at >= NOW() - INTERVAL '7 days'")
     elif scope["window"] == "30d":
-        conditions.append("i.created_at >= NOW() - INTERVAL 30 DAY")
+        conditions.append("i.created_at >= NOW() - INTERVAL '30 days'")
     elif scope["window"] == "current_batch":
         if batch_id:
             conditions.append("al.upload_batch_id = %s")
@@ -633,9 +633,9 @@ def reporting_stats():
                 transaction_conditions = []
                 transaction_params = []
                 if scope["window"] == "7d":
-                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL 7 DAY")
+                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL '7 days'")
                 elif scope["window"] == "30d":
-                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL 30 DAY")
+                    transaction_conditions.append("t.created_at >= NOW() - INTERVAL '30 days'")
                 elif scope["window"] == "current_batch":
                     if batch_id:
                         transaction_conditions.append("t.batch_id = %s")
@@ -895,9 +895,9 @@ def alerts():
                     where_clauses.append("upload_batch_id = %s")
                     params.append(upload_id)
                 elif batch == "latest":
-                    where_clauses.append("is_latest = 1")
+                    where_clauses.append("is_latest = TRUE")
                 elif batch == "uploaded":
-                    where_clauses.append("is_uploaded = 1")
+                    where_clauses.append("is_uploaded = TRUE")
                 else:
                     where_clauses.append("risk_score >= %s")
                     params.append(threshold * 100.0)
@@ -936,9 +936,9 @@ def alerts():
                     db_rows = cur.fetchall()
 
                 if db_rows:
-                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_latest = 1")
+                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_latest = TRUE")
                     lat_cnt = cur.fetchone()["cnt"]
-                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_uploaded = 1")
+                    cur.execute("SELECT COUNT(*) AS cnt FROM alerts WHERE is_uploaded = TRUE")
                     up_cnt = cur.fetchone()["cnt"]
                     cur.execute("SELECT batch_id, dataset_name FROM upload_batches ORDER BY created_at DESC LIMIT 1")
                     lat_batch = cur.fetchone() or {}
@@ -1837,19 +1837,18 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 else:
                     having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1")
 
+            latest_status_expr = "(ARRAY_AGG(al.status ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_assignee_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_user_id_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.user_id, ''), 'NONE') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+            latest_batch_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.upload_batch_id, ''), '') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
+
             if has_status_filter:
-                having_clauses.append("UPPER(status) = %s")
+                having_clauses.append(f"UPPER({latest_status_expr}) = %s")
                 params.append(status_filter)
 
             if has_analyst_filter:
-                latest_assignee = """LOWER(SUBSTRING_INDEX(GROUP_CONCAT(
-                    COALESCE(NULLIF(al.assignee, ''), 'Unassigned')
-                    ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'
-                ), '||', 1))"""
-                latest_user_id = """SUBSTRING_INDEX(GROUP_CONCAT(
-                    COALESCE(NULLIF(al.user_id, ''), 'NONE')
-                    ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'
-                ), '||', 1)"""
+                latest_assignee = f"LOWER({latest_assignee_expr})"
+                latest_user_id = latest_user_id_expr
                 normalized_analyst = analyst_filter.lower()
                 if normalized_analyst == "unassigned":
                     analyst_clause = f"{latest_assignee} IN ('unassigned', 'none', 'null', '')"
@@ -1877,7 +1876,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
 
             # 4. Count total matching accounts (use covering-index fast path when status/analyst filters are inactive)
             if needs_latest_grouping:
-                count_status_expr = ", SUBSTRING_INDEX(GROUP_CONCAT(al.status ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS status" if has_status_filter else ""
+                count_status_expr = f", {latest_status_expr} AS status" if has_status_filter else ""
                 count_sql = f"""
                     SELECT COUNT(*) AS total_accounts FROM (
                         SELECT al.account_id{count_status_expr}
@@ -1927,11 +1926,11 @@ def _build_critical_accounts_payload(args, max_limit=500):
                         COUNT(DISTINCT al.alert_id) AS total_alerts,
                         COUNT(DISTINCT CASE WHEN UPPER(al.priority) = 'CRITICAL' THEN al.alert_id END) AS total_critical_alerts,
                         ROUND(MAX(al.risk_score), 1) AS highest_risk_score,
-                        SUBSTRING_INDEX(GROUP_CONCAT(al.status ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS status,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS raw_assignee,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.user_id, ''), 'NONE') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS raw_user_id,
+                        {latest_status_expr} AS status,
+                        {latest_assignee_expr} AS raw_assignee,
+                        {latest_user_id_expr} AS raw_user_id,
                         MAX(al.created_at) AS latest_created_at,
-                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(al.upload_batch_id, ''), '') ORDER BY al.created_at DESC, al.alert_id DESC SEPARATOR '||'), '||', 1) AS upload_batch_id
+                        {latest_batch_expr} AS upload_batch_id
                     FROM alerts al
                     WHERE {where_sql}
                     GROUP BY al.account_id
@@ -1995,11 +1994,11 @@ def _build_critical_accounts_payload(args, max_limit=500):
                     cur.execute(f"""
                         SELECT
                             account_id,
-                            SUBSTRING_INDEX(GROUP_CONCAT(status ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS status,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(assignee, ''), 'Unassigned') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS raw_assignee,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(user_id, ''), 'NONE') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS raw_user_id,
+                            (ARRAY_AGG(status ORDER BY created_at DESC, alert_id DESC))[1] AS status,
+                            (ARRAY_AGG(COALESCE(NULLIF(assignee, ''), 'Unassigned') ORDER BY created_at DESC, alert_id DESC))[1] AS raw_assignee,
+                            (ARRAY_AGG(COALESCE(NULLIF(user_id, ''), 'NONE') ORDER BY created_at DESC, alert_id DESC))[1] AS raw_user_id,
                             MAX(created_at) AS latest_created_at,
-                            SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(NULLIF(upload_batch_id, ''), '') ORDER BY created_at DESC, alert_id DESC SEPARATOR '||'), '||', 1) AS upload_batch_id
+                            (ARRAY_AGG(COALESCE(NULLIF(upload_batch_id, ''), '') ORDER BY created_at DESC, alert_id DESC))[1] AS upload_batch_id
                         FROM alerts
                         WHERE {meta_where}
                         GROUP BY account_id

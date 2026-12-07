@@ -81,7 +81,7 @@ class TestReporting:
         assert "UPPER(al.alert_type) = 'FRAUD'" in transaction_query
         assert "COALESCE(al.risk_score, 0) >= 60" in transaction_query
         assert "COALESCE(al.risk_score, 0) < 80" in transaction_query
-        assert "al.created_at >= NOW() - INTERVAL 7 DAY" in transaction_query
+        assert "al.created_at >= NOW() - INTERVAL '7 days'" in transaction_query
 
     def test_cases_export_honors_risk_and_date_filters(self):
         queries = []
@@ -132,7 +132,7 @@ class TestReporting:
         query = queries[0][0]
         assert "FROM investigations i" in query
         assert "COALESCE(i.risk_score, CASE" in query
-        assert "i.created_at >= NOW() - INTERVAL 30 DAY" in query
+        assert "i.created_at >= NOW() - INTERVAL '30 days'" in query
 
     def test_aml_export_uses_latest_batch_and_numeric_risk_band(self):
         queries = []

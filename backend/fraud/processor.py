@@ -544,7 +544,11 @@ def execute_fraud_pipeline(
                 cur.executemany("""
                     INSERT INTO customers (customer_id, full_name, occupation, income_band, nationality, kyc_status, kyc_completeness_score, customer_status, onboarding_date)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), occupation=VALUES(occupation), kyc_status=VALUES(kyc_status), onboarding_date=VALUES(onboarding_date)
+                    ON CONFLICT (customer_id) DO UPDATE SET
+                        full_name = EXCLUDED.full_name,
+                        occupation = EXCLUDED.occupation,
+                        kyc_status = EXCLUDED.kyc_status,
+                        onboarding_date = EXCLUDED.onboarding_date
                 """, cust_rows)
 
             if "account" in frames and not frames["account"].empty:
@@ -558,7 +562,9 @@ def execute_fraud_pipeline(
                 cur.executemany("""
                     INSERT INTO accounts (account_id, customer_id, owner_type, account_type, currency, status, opened_date)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status), opened_date=VALUES(opened_date)
+                    ON CONFLICT (account_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        opened_date = EXCLUDED.opened_date
                 """, acc_rows)
 
             if "device" in frames and not frames["device"].empty:
@@ -567,13 +573,15 @@ def execute_fraud_pipeline(
                     if col not in d_df.columns: d_df[col] = None
                 dev_rows = [(str(r.get("device_id")), str(r.get("device_type") or "MOBILE_PHONE"), str(r.get("os_family") or "ANDROID"),
                              str(r.get("app_version") or "4.2.0"), _db_value_or_none(r.get("first_seen")),
-                             1 if str(r.get("is_emulator_flag")).lower() in ("true","1") else 0,
-                             1 if str(r.get("is_rooted_flag")).lower() in ("true","1") else 0, str(r.get("specificity_flag") or "HIGH_SPECIFICITY"))
+                             str(r.get("is_emulator_flag")).lower() in ("true", "1"),
+                             str(r.get("is_rooted_flag")).lower() in ("true", "1"), str(r.get("specificity_flag") or "HIGH_SPECIFICITY"))
                             for r in d_df.to_dict(orient="records")]
                 cur.executemany("""
                     INSERT INTO devices (device_id, device_type, os_family, app_version, first_seen, is_emulator_flag, is_rooted_flag, specificity_flag)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE app_version=VALUES(app_version), first_seen=VALUES(first_seen)
+                    ON CONFLICT (device_id) DO UPDATE SET
+                        app_version = EXCLUDED.app_version,
+                        first_seen = EXCLUDED.first_seen
                 """, dev_rows)
 
             if "merchant" in frames and not frames["merchant"].empty:
@@ -615,11 +623,16 @@ def execute_fraud_pipeline(
                         declared_expected_volume_band, declared_expected_ticket_band, onboarded_date,
                         operating_hours_declared, mcc_flag
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE status=VALUES(status), mcc=VALUES(mcc), mcc_description=VALUES(mcc_description),
-                        declared_expected_volume_band=VALUES(declared_expected_volume_band),
-                        declared_expected_ticket_band=VALUES(declared_expected_ticket_band),
-                        onboarded_date=VALUES(onboarded_date), operating_hours_declared=VALUES(operating_hours_declared),
-                        mcc_flag=VALUES(mcc_flag), outlet_count=VALUES(outlet_count)
+                    ON CONFLICT (merchant_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        mcc = EXCLUDED.mcc,
+                        mcc_description = EXCLUDED.mcc_description,
+                        declared_expected_volume_band = EXCLUDED.declared_expected_volume_band,
+                        declared_expected_ticket_band = EXCLUDED.declared_expected_ticket_band,
+                        onboarded_date = EXCLUDED.onboarded_date,
+                        operating_hours_declared = EXCLUDED.operating_hours_declared,
+                        mcc_flag = EXCLUDED.mcc_flag,
+                        outlet_count = EXCLUDED.outlet_count
                 """, mer_rows)
 
             # 2. Fetch reference data for transactions from DB if not in uploaded frames
@@ -804,7 +817,9 @@ def execute_fraud_pipeline(
                     transaction_id, account_id, direction, amount_idr, fx_rate_reference,
                     value_datetime_utc, channel, transaction_type, counterparty_country, batch_id
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE amount_idr=VALUES(amount_idr), batch_id=VALUES(batch_id)
+                ON CONFLICT (transaction_id) DO UPDATE SET
+                    amount_idr = EXCLUDED.amount_idr,
+                    batch_id = EXCLUDED.batch_id
             """, tx_insert_rows)
 
             # Insert Fraud Predictions (batch-scoped ID so multi-batch uploads never overwrite batch linkage)
@@ -821,19 +836,19 @@ def execute_fraud_pipeline(
                     prediction_id, transaction_id, upload_batch_id, prediction,
                     anomaly_score, risk_score, user_id, risk_level, rules_triggered, model_version
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON DUPLICATE KEY UPDATE
-                    upload_batch_id=VALUES(upload_batch_id),
-                    anomaly_score=VALUES(anomaly_score),
-                    risk_score=VALUES(risk_score),
-                    prediction=VALUES(prediction),
-                    risk_level=VALUES(risk_level),
-                    rules_triggered=VALUES(rules_triggered),
-                    user_id=VALUES(user_id),
-                    model_version=VALUES(model_version)
+                ON CONFLICT (prediction_id) DO UPDATE SET
+                    upload_batch_id = EXCLUDED.upload_batch_id,
+                    anomaly_score = EXCLUDED.anomaly_score,
+                    risk_score = EXCLUDED.risk_score,
+                    prediction = EXCLUDED.prediction,
+                    risk_level = EXCLUDED.risk_level,
+                    rules_triggered = EXCLUDED.rules_triggered,
+                    user_id = EXCLUDED.user_id,
+                    model_version = EXCLUDED.model_version
             """, pred_insert_rows)
 
             # Reset previous latest alerts for fraud
-            cur.execute("UPDATE alerts SET is_latest = 0 WHERE alert_type = 'FRAUD' AND is_latest = 1")
+            cur.execute("UPDATE alerts SET is_latest = FALSE WHERE alert_type = 'FRAUD' AND is_latest = TRUE")
 
             # Insert Alerts for flagged transactions
             alert_rows = []
@@ -847,7 +862,7 @@ def execute_fraud_pipeline(
                         aid, str(r.get("transaction_id")), str(r.get("account_id")),
                         "FRAUD", priority, float(score * 100.0), lvl, pred, pattern,
                         float(r.get("amount_idr") or 0.0), "OPEN", "Unassigned", "2h 15m",
-                        reason, 1, 1, batch_id, dataset_name, user_id, "FRAUD"
+                        reason, True, True, batch_id, dataset_name, user_id, "FRAUD"
                     ))
                     alerts_created += 1
 
@@ -859,13 +874,13 @@ def execute_fraud_pipeline(
                         status, assignee, sla, reason, is_uploaded, is_latest,
                         upload_batch_id, dataset_name, user_id, detection_type
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE 
-                        risk_score=VALUES(risk_score), 
-                        risk_level=VALUES(risk_level), 
-                        priority=VALUES(priority), 
-                        upload_batch_id=VALUES(upload_batch_id), 
-                        dataset_name=VALUES(dataset_name),
-                        is_latest=1
+                    ON CONFLICT (alert_id) DO UPDATE SET
+                        risk_score = EXCLUDED.risk_score,
+                        risk_level = EXCLUDED.risk_level,
+                        priority = EXCLUDED.priority,
+                        upload_batch_id = EXCLUDED.upload_batch_id,
+                        dataset_name = EXCLUDED.dataset_name,
+                        is_latest = TRUE
                 """, alert_rows)
 
             # Record in upload_batches
@@ -893,11 +908,11 @@ def execute_fraud_pipeline(
                     status, upload_type, user_id, files_summary, processed_at,
                     fraud_status, overall_status
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PROCESSED', 'FRAUD', %s, %s, NOW(), 'COMPLETED', 'COMPLETED')
-                ON DUPLICATE KEY UPDATE
-                    status='PROCESSED',
-                    total_rows=VALUES(total_rows),
-                    fraud_status='COMPLETED',
-                    overall_status='COMPLETED'
+                ON CONFLICT (batch_id) DO UPDATE SET
+                    status = 'PROCESSED',
+                    total_rows = EXCLUDED.total_rows,
+                    fraud_status = 'COMPLETED',
+                    overall_status = 'COMPLETED'
             """, (
                 batch_id, f"{batch_id}.zip", dataset_name, total_tx, susp_count,
                 norm_count, high_count + crit_count, med_count, low_count,

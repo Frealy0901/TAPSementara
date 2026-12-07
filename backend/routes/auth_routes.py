@@ -212,7 +212,7 @@ def api_auth_register():
 
                 cur.execute("""
                     INSERT INTO users (user_id, name, email, password_hash, role, status, mfa_enabled, last_login)
-                    VALUES (%s, %s, %s, %s, %s, 'pending', 1, 'Never')
+                    VALUES (%s, %s, %s, %s, %s, 'pending', TRUE, 'Never')
                 """, (new_id, full_name, email, pwd_hash, requested_role))
                 cur.execute(
                     "INSERT INTO audit_logs (actor, event_type, target, result) VALUES (%s, %s, %s, %s)",
