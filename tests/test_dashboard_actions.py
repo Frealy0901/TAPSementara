@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -196,3 +196,77 @@ class TestDashboardActions:
 
         assert response.status_code == 200
         assert queries[-1][1] == ("UNDER INVESTIGATION", "ALERT-1")
+
+    def test_account_detail_fallback_does_not_query_nonexistent_tx_customer_id(self):
+        queries = []
+
+        @contextmanager
+        def cursor(commit=False):
+            _ = commit
+
+            class FakeCursor:
+                def __init__(self):
+                    self.rows = []
+
+                def execute(self, query, params=None):
+                    queries.append((query, params))
+                    if "FROM accounts a" in query:
+                        self.rows = []
+                    elif "SELECT entity_id FROM transactions" in query:
+                        self.rows = [{"entity_id": "ENT-123"}]
+                    elif "SELECT COUNT(*) AS total_tx" in query:
+                        self.rows = [{
+                            "total_tx": 1,
+                            "total_amount": Decimal("500000"),
+                            "total_in_amount": Decimal("0"),
+                            "total_out_amount": Decimal("500000"),
+                            "in_count": 0,
+                            "out_count": 1,
+                        }]
+                    elif "FROM transactions t" in query:
+                        self.rows = [{
+                            "transaction_id": "TX-1",
+                            "direction": "OUT",
+                            "amount_idr": Decimal("500000"),
+                            "currency_original": "IDR",
+                            "channel": "MOBILE_APP",
+                            "transaction_type": "TRANSFER",
+                            "value_datetime_utc": datetime(2026, 12, 7, 10, 0, 0),
+                            "status_from_source": "SUCCESS",
+                            "synthetic_pattern": "BATCH_UPLOAD",
+                            "scenario_label": "SUSPICIOUS",
+                            "prediction": "SUSPICIOUS",
+                            "risk_score": Decimal("88.5"),
+                            "fraud_prediction": "NORMAL",
+                            "fraud_risk_score": Decimal("10"),
+                            "aml_prediction": "SUSPICIOUS",
+                            "aml_risk_score": Decimal("88.5"),
+                        }]
+                    elif "FROM transactions" in query:
+                        self.rows = [{
+                            "transaction_id": "TX-1",
+                            "value_datetime_utc": date(2026, 12, 7),
+                            "direction": "OUT",
+                            "amount_idr": Decimal("500000"),
+                        }]
+                    else:
+                        self.rows = []
+
+                def fetchone(self):
+                    return self.rows[0] if self.rows else None
+
+                def fetchall(self):
+                    return self.rows
+
+            yield FakeCursor()
+
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
+            "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
+        ):
+            response = self.client.get("/api/accounts/ACC-MISSING/detail")
+
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["ok"] is True
+        assert payload["account"]["customer_id"] == "ENT-123"
+        assert not any("SELECT customer_id FROM transactions" in q for q, _ in queries)

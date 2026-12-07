@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 from io import StringIO
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import uuid
 from flask import Blueprint, jsonify, request, send_from_directory, render_template, Response
@@ -1757,6 +1757,8 @@ def serialize_db_record(obj):
         return float(obj)
     elif isinstance(obj, datetime):
         return obj.strftime("%Y-%m-%d %H:%M:%S")
+    elif isinstance(obj, date):
+        return obj.strftime("%Y-%m-%d")
     return obj
 
 
@@ -2305,9 +2307,13 @@ def api_account_detail(account_id):
             acct = cur.fetchone()
 
             if not acct:
-                cur.execute("SELECT customer_id FROM transactions WHERE account_id = %s LIMIT 1", (account_id,))
+                cur.execute("SELECT entity_id FROM transactions WHERE account_id = %s LIMIT 1", (account_id,))
                 t_row = cur.fetchone()
-                cust_id = t_row["customer_id"] if t_row and "customer_id" in t_row else f"CUST-{account_id[-4:]}"
+                cust_id = (
+                    t_row["entity_id"]
+                    if t_row and t_row.get("entity_id")
+                    else f"CUST-{account_id[-4:]}"
+                )
                 acct = {
                     "account_id": account_id,
                     "customer_id": cust_id,

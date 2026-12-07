@@ -746,9 +746,9 @@ async function openAccountInvestigation(accountId, alertType, uploadBatchId, ski
     }
 
     const res = await fetch(url, { headers });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error || 'Failed to fetch account detail');
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.error) ? data.error : `HTTP ${res.status}`);
+    if (!data || !data.ok) throw new Error((data && data.error) || 'Failed to fetch account detail');
 
     const acct = data.account || {};
     const cross = data.cross_pipeline || null;
