@@ -156,6 +156,8 @@ class TestDashboardActions:
         insert_params = next(params for query, params in queries if "INSERT INTO investigations" in query)
         assert insert_params[2:6] == (125000.0, "FRAUD", "HIGH", 65.0)
         assert insert_params[-2:] == ("FRD-ALERT-1", "ACC-1")
+        alert_select_sql = next(query for query, _ in queries if "FROM alerts al" in query)
+        assert "FOR UPDATE OF al" in alert_select_sql
 
     def test_create_case_rejects_duplicate_alert_case(self):
         alert = {

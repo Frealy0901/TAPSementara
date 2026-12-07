@@ -1079,7 +1079,7 @@ def create_case_from_alert():
                 WHERE {" AND ".join(where_clauses)}
                 ORDER BY al.risk_score DESC, al.created_at DESC, al.alert_id DESC
                 LIMIT 1
-                FOR UPDATE
+                FOR UPDATE OF al
             """, params)
             alert = cur.fetchone()
             if not alert:
