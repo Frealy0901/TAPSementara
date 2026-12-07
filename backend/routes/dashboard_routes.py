@@ -90,6 +90,47 @@ def serve_root_assets(filename):
     return send_from_directory(ASSETS_DIR, filename)
 
 
+@dashboard_bp.get("/api/workspace/badges")
+def api_workspace_badges():
+    """Returns live sidebar badge counts (alert accounts, active cases, pending users)."""
+    alert_accounts = 0
+    active_cases = 0
+    pending_users = 0
+    current_usr = get_current_user()
+    is_admin = bool(current_usr and str(current_usr.get("role") or "").strip().lower() == "admin")
+
+    if not MYSQL_AVAILABLE:
+        return jsonify({
+            "ok": True,
+            "alert_accounts": 0,
+            "active_cases": 0,
+            "pending_users": 0,
+        })
+
+    try:
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts WHERE UPPER(priority) = 'CRITICAL'")
+            alert_accounts = int((cur.fetchone() or {}).get("cnt") or 0)
+
+            cur.execute(
+                "SELECT COUNT(*) AS cnt FROM investigations WHERE UPPER(COALESCE(status, 'OPEN')) NOT IN ('CLOSED', 'REJECTED')"
+            )
+            active_cases = int((cur.fetchone() or {}).get("cnt") or 0)
+
+            if is_admin:
+                cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE LOWER(COALESCE(status, '')) = 'pending'")
+                pending_users = int((cur.fetchone() or {}).get("cnt") or 0)
+
+        return jsonify({
+            "ok": True,
+            "alert_accounts": alert_accounts,
+            "active_cases": active_cases,
+            "pending_users": pending_users,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Gagal memuat notifikasi workspace: {exc}"}), 500
+
+
 @dashboard_bp.get("/api/health")
 def health():
     """System health check: verifies database, ML model, and dataset connectivity."""

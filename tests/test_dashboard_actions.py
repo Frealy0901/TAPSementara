@@ -293,3 +293,60 @@ class TestDashboardActions:
         assert payload["existing_cases"][0]["priority"] == "HIGH"
         assert not any("SELECT customer_id FROM transactions" in q for q, _ in queries)
         assert not any("detection_type" in q and "FROM investigations" in q for q, _ in queries)
+
+    def test_workspace_badges_endpoint_returns_live_counts(self):
+        @contextmanager
+        def cursor(commit=False):
+            _ = commit
+
+            class FakeCursor:
+                def __init__(self):
+                    self.row = {"cnt": 0}
+
+                def execute(self, query, params=None):
+                    _ = params
+                    if "FROM alerts" in query:
+                        self.row = {"cnt": 18}
+                    elif "FROM investigations" in query:
+                        self.row = {"cnt": 1}
+                    elif "FROM users" in query:
+                        self.row = {"cnt": 2}
+                    else:
+                        self.row = {"cnt": 0}
+
+                def fetchone(self):
+                    return self.row
+
+            yield FakeCursor()
+
+        admin_user = {"name": "Administrator FCIP", "sub": "USR-ADM-001", "role": "admin"}
+        analyst_user = {"name": "Analyst User", "sub": "USR-ANA-001", "role": "analyst"}
+
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=admin_user):
+            admin_resp = self.client.get("/api/workspace/badges")
+
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user):
+            analyst_resp = self.client.get("/api/workspace/badges")
+
+        dash_html = self.client.get("/").get_data(as_text=True)
+
+        assert admin_resp.status_code == 200
+        assert admin_resp.get_json() == {
+            "ok": True,
+            "alert_accounts": 18,
+            "active_cases": 1,
+            "pending_users": 2,
+        }
+        assert analyst_resp.status_code == 200
+        assert analyst_resp.get_json() == {
+            "ok": True,
+            "alert_accounts": 18,
+            "active_cases": 1,
+            "pending_users": 0,
+        }
+        assert 'id="navCaseCount">0</span>' in dash_html
+        assert 'id="navAlertCount">0</span>' in dash_html

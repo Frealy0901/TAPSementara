@@ -1226,6 +1226,9 @@ async function createCaseForCurrentAccount() {
 
     renderCaseActionHeader(newCase);
     renderCaseHistoryTable(activeInvestigationState.data.existing_cases);
+    if (window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.syncWorkspaceBadges === 'function') {
+      window.FCIP_GLOBAL.syncWorkspaceBadges();
+    }
     if (typeof toast === 'function') {
       toast(`Case ${newCase.case_id} (${newCase.detection_type || 'AML'}) berhasil dibuat & disimpan ke MariaDB!`, 'ok');
     }
