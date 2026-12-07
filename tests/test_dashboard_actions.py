@@ -249,6 +249,24 @@ class TestDashboardActions:
                             "direction": "OUT",
                             "amount_idr": Decimal("500000"),
                         }]
+                    elif "FROM investigations" in query:
+                        self.rows = [{
+                            "case_id": "CASE-LEGACY-1",
+                            "alert_id": "ALR-1",
+                            "account_id": "ACC-MISSING",
+                            "subject": "Legacy Case",
+                            "exposure": Decimal("500000"),
+                            "case_type": "FRAUD",
+                            "risk": "HIGH",
+                            "risk_score": Decimal("85"),
+                            "status": "OPEN",
+                            "assignee": "Unassigned",
+                            "sla": "24h left",
+                            "notes": "",
+                            "disposition": "Pending Investigation",
+                            "created_at": datetime(2026, 12, 7, 10, 0, 0),
+                            "updated_at": datetime(2026, 12, 7, 10, 5, 0),
+                        }]
                     else:
                         self.rows = []
 
@@ -269,4 +287,7 @@ class TestDashboardActions:
         payload = response.get_json()
         assert payload["ok"] is True
         assert payload["account"]["customer_id"] == "ENT-123"
+        assert payload["existing_cases"][0]["detection_type"] == "FRAUD"
+        assert payload["existing_cases"][0]["priority"] == "HIGH"
         assert not any("SELECT customer_id FROM transactions" in q for q, _ in queries)
+        assert not any("detection_type" in q and "FROM investigations" in q for q, _ in queries)

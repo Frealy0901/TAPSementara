@@ -1144,6 +1144,29 @@ def create_case_from_alert():
         return jsonify({"ok": False, "error": f"Gagal membuat kasus: {exc}"}), 500
 
 
+def _normalize_case_record(c: dict) -> dict:
+    """Fills optional case columns (detection_type, priority) when absent from legacy schemas."""
+    for field in ("exposure", "risk_score"):
+        if field in c and c[field] is not None:
+            c[field] = float(c[field])
+    for field in ("created_at", "updated_at"):
+        if field in c and c[field] is not None and hasattr(c[field], "strftime"):
+            c[field] = c[field].strftime("%Y-%m-%d %H:%M:%S")
+    if not c.get("detection_type"):
+        ct = str(c.get("case_type") or "").upper()
+        if "FRAUD" in ct and "AML" in ct:
+            c["detection_type"] = "FRAUD & AML"
+        elif "FRAUD" in ct:
+            c["detection_type"] = "FRAUD"
+        elif "AML" in ct:
+            c["detection_type"] = "AML"
+        else:
+            c["detection_type"] = c.get("case_type") or "AML"
+    if not c.get("priority"):
+        c["priority"] = str(c.get("risk") or "MEDIUM").upper()
+    return c
+
+
 @dashboard_bp.get("/api/cases")
 def api_cases():
     """Retrieves list of active case investigations."""
@@ -1160,26 +1183,9 @@ def api_cases():
                 high_crit = 0
                 sla_at_risk = 0
                 for c in cases:
-                    for field in ("exposure", "risk_score"):
-                        if field in c and c[field] is not None:
-                            c[field] = float(c[field])
+                    _normalize_case_record(c)
                     if c.get("exposure") is not None:
                         total_exposure += float(c["exposure"])
-                    for field in ("created_at", "updated_at"):
-                        if field in c and c[field] is not None and hasattr(c[field], "strftime"):
-                            c[field] = c[field].strftime("%Y-%m-%d %H:%M:%S")
-                    if not c.get("detection_type"):
-                        ct = str(c.get("case_type") or "").upper()
-                        if "FRAUD" in ct and "AML" in ct:
-                            c["detection_type"] = "FRAUD & AML"
-                        elif "FRAUD" in ct:
-                            c["detection_type"] = "FRAUD"
-                        elif "AML" in ct:
-                            c["detection_type"] = "AML"
-                        else:
-                            c["detection_type"] = c.get("case_type") or "AML"
-                    if not c.get("priority"):
-                        c["priority"] = str(c.get("risk") or "MEDIUM").upper()
 
                     st = str(c.get("status") or "").upper()
                     if st not in ("CLOSED", "REJECTED"):
@@ -1218,10 +1224,7 @@ def api_case_detail(case_id):
         with get_db_cursor(commit=False) as cur:
             cur.execute("""
                 SELECT
-                    i.case_id, i.alert_id, i.account_id, i.subject, i.exposure, i.case_type,
-                    i.detection_type, i.priority, i.related_alert_ids,
-                    i.transactions_count, i.entities_count, i.risk, i.risk_score, i.status,
-                    i.assignee, i.sla, i.notes, i.disposition, i.updated_at, i.created_at,
+                    i.*,
                     c.full_name AS customer_name, c.kyc_status, c.occupation,
                     a.account_type, a.currency, a.status AS account_status
                 FROM investigations i
@@ -1234,12 +1237,7 @@ def api_case_detail(case_id):
             if not case_row:
                 return jsonify({"ok": False, "error": f"Kasus {case_id} tidak ditemukan"}), 404
 
-            for k in ("exposure", "risk_score"):
-                if case_row.get(k) is not None:
-                    case_row[k] = float(case_row[k])
-            for tk in ("created_at", "updated_at"):
-                if case_row.get(tk) and hasattr(case_row[tk], "strftime"):
-                    case_row[tk] = case_row[tk].strftime("%Y-%m-%d %H:%M:%S")
+            _normalize_case_record(case_row)
 
             acct_id = case_row.get("account_id")
             linked_alerts = []
@@ -1379,8 +1377,7 @@ def update_case(case_id):
         with get_db_cursor(commit=True) as cur:
             cur.execute(
                 """
-                SELECT case_id, alert_id, account_id, related_alert_ids,
-                       status, assignee, disposition, notes, updated_at
+                SELECT *
                 FROM investigations
                 WHERE case_id = %s
                 FOR UPDATE
@@ -1537,11 +1534,18 @@ def update_case(case_id):
             )
 
             if new_priority:
-                cur.execute("""
-                    UPDATE investigations
-                    SET status = %s, assignee = %s, disposition = %s, notes = %s, priority = %s, risk = %s
-                    WHERE case_id = %s
-                """, (status, assignee or "Unassigned", disposition, notes, new_priority, new_priority, case_id))
+                if "priority" in case:
+                    cur.execute("""
+                        UPDATE investigations
+                        SET status = %s, assignee = %s, disposition = %s, notes = %s, priority = %s, risk = %s
+                        WHERE case_id = %s
+                    """, (status, assignee or "Unassigned", disposition, notes, new_priority, new_priority, case_id))
+                else:
+                    cur.execute("""
+                        UPDATE investigations
+                        SET status = %s, assignee = %s, disposition = %s, notes = %s, risk = %s
+                        WHERE case_id = %s
+                    """, (status, assignee or "Unassigned", disposition, notes, new_priority, case_id))
             else:
                 cur.execute("""
                     UPDATE investigations
@@ -1588,8 +1592,7 @@ def release_case(case_id):
         with get_db_cursor(commit=True) as cur:
             cur.execute(
                 """
-                SELECT case_id, alert_id, account_id, related_alert_ids,
-                       status, assignee, disposition, notes, updated_at
+                SELECT *
                 FROM investigations
                 WHERE case_id = %s
                 FOR UPDATE
@@ -2538,14 +2541,12 @@ def api_account_detail(account_id):
                     t["amount_idr"] = float(t["amount_idr"])
 
             cur.execute("""
-                SELECT case_id, alert_id, account_id, subject, exposure, case_type,
-                       detection_type, priority, risk, risk_score, status, assignee,
-                       sla, notes, disposition, created_at, updated_at
+                SELECT *
                 FROM investigations
                 WHERE account_id = %s
                 ORDER BY created_at DESC, updated_at DESC
             """, (account_id,))
-            existing_cases = cur.fetchall() or []
+            existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
             active_case = None
             for ec in existing_cases:
                 if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
