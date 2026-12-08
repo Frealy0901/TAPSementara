@@ -175,9 +175,11 @@ class TestRbacEscalationAndAuth:
 
         assert home.status_code == 200
         assert alerts.status_code == 200
-        assert 'class="inv-top-actions" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
+        assert 'class="inv-top-actions" data-roles="admin,analyst,investigator,supervisor,auditor"' in alerts_html
+        assert 'id="invExistingCaseBadge" style="display:none"' in alerts_html
+        assert 'id="createCaseFromInvestigationBtn" data-roles="admin,analyst,investigator,supervisor"' in alerts_html
+        assert 'id="invGoToCasesLink" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
         assert 'data-inv-tab="case" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
-        assert 'id="createCaseFromInvestigationBtn" data-roles="admin,investigator,supervisor"' in alerts_html
         assert "AML Analyst" not in home_html
         assert "AML Investigator" not in home_html
         assert "AML Supervisor" not in home_html

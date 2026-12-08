@@ -388,3 +388,39 @@ class TestDashboardActions:
         assert payload["existing_cases"] == []
         assert payload["active_case"] is None
         assert not any("FROM investigations" in q for q, _ in queries)
+
+    def test_analyst_can_create_case_but_cannot_list_case_management(self):
+        alert = {
+            "alert_id": "AML-ALERT-1",
+            "account_id": "ACC-1",
+            "alert_type": "AML",
+            "detection_type": "AML",
+            "risk_score": 82.0,
+            "risk_level": "CRITICAL",
+            "amount_idr": 5000000,
+            "assignee": "Unassigned",
+            "sla": "24h left",
+            "reason": "Structuring detected",
+            "subject": "Test Customer",
+        }
+        queries = []
+        cursor = self._case_creation_cursor(alert, None, queries)
+        analyst_user = {"name": "Analyst User", "sub": "USR-ANA-001", "role": "analyst"}
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user), \
+                patch("backend.services.auth_service.get_current_user", return_value=analyst_user), \
+                patch("backend.routes.dashboard_routes.record_audit_log"):
+            create_resp = self.client.post(
+                "/api/cases",
+                json={"account_id": "ACC-1", "upload_id": "BATCH-1"},
+                headers={"Authorization": "Bearer test-token"},
+            )
+            list_resp = self.client.get(
+                "/api/cases",
+                headers={"Authorization": "Bearer test-token"},
+            )
+
+        assert create_resp.status_code == 201
+        assert create_resp.get_json()["ok"] is True
+        assert list_resp.status_code == 403
