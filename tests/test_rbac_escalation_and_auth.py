@@ -165,13 +165,19 @@ class TestRbacEscalationAndAuth:
 
     def test_rendered_pages_and_assets_logo(self):
         home = self.client.get("/")
+        alerts = self.client.get("/alerts")
         gov = self.client.get("/governance")
         logo = self.client.get("/Assets/Logo%20V-TEKI%20HD.png")
 
         home_html = home.get_data(as_text=True)
+        alerts_html = alerts.get_data(as_text=True)
         gov_html = gov.get_data(as_text=True)
 
         assert home.status_code == 200
+        assert alerts.status_code == 200
+        assert 'class="inv-top-actions" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
+        assert 'data-inv-tab="case" data-roles="admin,investigator,supervisor,auditor"' in alerts_html
+        assert 'id="createCaseFromInvestigationBtn" data-roles="admin,investigator,supervisor"' in alerts_html
         assert "AML Analyst" not in home_html
         assert "AML Investigator" not in home_html
         assert "AML Supervisor" not in home_html

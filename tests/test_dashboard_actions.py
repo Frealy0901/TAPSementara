@@ -350,3 +350,41 @@ class TestDashboardActions:
         }
         assert 'id="navCaseCount">0</span>' in dash_html
         assert 'id="navAlertCount">0</span>' in dash_html
+
+    def test_analyst_does_not_receive_case_history_in_account_detail(self):
+        queries = []
+
+        @contextmanager
+        def cursor(commit=False):
+            _ = commit
+
+            class FakeCursor:
+                def __init__(self):
+                    self.rows = []
+
+                def execute(self, query, params=None):
+                    queries.append((query, params))
+                    if "FROM accounts a" in query:
+                        self.rows = [{"account_id": "ACC-1", "customer_id": "CUST-1", "customer_name": "Budi"}]
+                    else:
+                        self.rows = []
+
+                def fetchone(self):
+                    return self.rows[0] if self.rows else None
+
+                def fetchall(self):
+                    return self.rows
+
+            yield FakeCursor()
+
+        analyst_user = {"name": "Analyst User", "sub": "USR-ANA-001", "role": "analyst"}
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
+                patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user):
+            resp = self.client.get("/api/accounts/ACC-1/detail")
+
+        assert resp.status_code == 200
+        payload = resp.get_json()
+        assert payload["existing_cases"] == []
+        assert payload["active_case"] is None
+        assert not any("FROM investigations" in q for q, _ in queries)

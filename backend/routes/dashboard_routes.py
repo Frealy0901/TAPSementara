@@ -2580,17 +2580,23 @@ def api_account_detail(account_id):
                 if "amount_idr" in t and t["amount_idr"] is not None:
                     t["amount_idr"] = float(t["amount_idr"])
 
-            cur.execute("""
-                SELECT *
-                FROM investigations
-                WHERE account_id = %s
-                ORDER BY created_at DESC, updated_at DESC
-            """, (account_id,))
-            existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
-            active_case = None
-            for ec in existing_cases:
-                if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
-                    active_case = ec
+            current_usr = get_current_user()
+            is_analyst = bool(current_usr and str(current_usr.get("role") or "").strip().lower() == "analyst")
+            if is_analyst:
+                existing_cases = []
+                active_case = None
+            else:
+                cur.execute("""
+                    SELECT *
+                    FROM investigations
+                    WHERE account_id = %s
+                    ORDER BY created_at DESC, updated_at DESC
+                """, (account_id,))
+                existing_cases = [_normalize_case_record(ec) for ec in (cur.fetchall() or [])]
+                active_case = None
+                for ec in existing_cases:
+                    if not active_case and str(ec.get("status") or "").upper() not in ("CLOSED", "REJECTED"):
+                        active_case = ec
 
             return jsonify(serialize_db_record({
                 "ok": True,

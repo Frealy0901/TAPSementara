@@ -22,6 +22,13 @@ function canAccessCases() {
   return role !== 'analyst';
 }
 
+function canCreateCases() {
+  const role = window.FCIP_GLOBAL && typeof window.FCIP_GLOBAL.getCurrentRoleKey === 'function'
+    ? window.FCIP_GLOBAL.getCurrentRoleKey()
+    : String(document.documentElement.getAttribute('data-fcip-role') || 'analyst').trim().toLowerCase();
+  return role === 'admin' || role === 'investigator' || role === 'supervisor';
+}
+
 function getSelectedDatasetContext() {
   const datasetSelect = $('#alertDatasetSelector');
   const urlParams = new URLSearchParams(window.location.search);
@@ -523,13 +530,29 @@ function switchInvestigationTab(tabName) {
 }
 
 function renderCaseActionHeader(activeCase) {
+  const topActions = $('.inv-top-actions');
   const badgeEl = $('#invExistingCaseBadge');
   const createBtn = $('#createCaseFromInvestigationBtn');
   const tabCreateBtn = $('#invCreateCaseTabBtn');
   const goToCasesLink = $('#invGoToCasesLink');
   const actionHeaderCol = $('#invCaseHistoryActionCol');
+  const caseTabBtn = $('#invDetailTabs [data-inv-tab="case"]');
+  const caseTabPane = $('.inv-tab-pane[data-inv-pane="case"]');
   const allowCases = canAccessCases();
+  const allowCreate = canCreateCases();
 
+  if (topActions) {
+    topActions.style.display = allowCases ? '' : 'none';
+  }
+  if (caseTabBtn) {
+    caseTabBtn.style.display = allowCases ? '' : 'none';
+  }
+  if (!allowCases) {
+    if (caseTabPane) caseTabPane.style.display = 'none';
+    if (caseTabBtn && caseTabBtn.classList.contains('active')) {
+      switchInvestigationTab('overview');
+    }
+  }
   if (goToCasesLink) {
     goToCasesLink.style.display = allowCases ? '' : 'none';
   }
@@ -537,17 +560,26 @@ function renderCaseActionHeader(activeCase) {
     actionHeaderCol.style.display = allowCases ? '' : 'none';
   }
 
+  if (!allowCases) {
+    if (badgeEl) {
+      badgeEl.style.display = 'none';
+      badgeEl.innerHTML = '';
+    }
+    if (createBtn) createBtn.style.display = 'none';
+    if (tabCreateBtn) tabCreateBtn.style.display = 'none';
+    return;
+  }
+
+  if (createBtn) createBtn.style.display = allowCreate ? '' : 'none';
+  if (tabCreateBtn) tabCreateBtn.style.display = allowCreate ? '' : 'none';
+
   if (activeCase && activeCase.case_id) {
     if (badgeEl) {
       badgeEl.className = 'inv-case-linked-pill';
       badgeEl.style.display = 'inline-flex';
-      badgeEl.innerHTML = allowCases
-        ? `
+      badgeEl.innerHTML = `
         <span>✓ Case Terhubung: <strong>${escapeHtml(activeCase.case_id)}</strong> (${escapeHtml(activeCase.status || 'OPEN')})</span>
         <a href="/cases">Lihat di Case Management ↗</a>
-      `
-        : `
-        <span>✓ Case Terhubung: <strong>${escapeHtml(activeCase.case_id)}</strong> (${escapeHtml(activeCase.status || 'OPEN')})</span>
       `;
     }
     if (createBtn) {
