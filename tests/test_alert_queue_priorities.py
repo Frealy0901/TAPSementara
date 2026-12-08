@@ -161,3 +161,19 @@ class TestAlertQueuePriorities:
         count_query = next(query for query, _ in queries if "SELECT COUNT(*) AS total_accounts" in query)
         assert "HAVING" in count_query
         assert "user-1" in next(params for query, params in queries if "SELECT COUNT(*) AS total_accounts" in query)
+
+    def test_fraud_type_filter_matches_alert_type_or_detection_type(self):
+        self.queries.clear()
+        with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
+            "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
+        ):
+            response = self.client.get("/api/alerts/critical-accounts?priority=ALL&type=FRAUD")
+
+        assert response.status_code == 200
+        group_query = next(
+            query for query, _ in self.queries
+            if "FROM alerts al" in query and "GROUP BY al.account_id" in query and "SELECT COUNT" not in query
+        )
+        assert "UPPER(al.alert_type) = 'FRAUD'" in group_query
+        assert "UPPER(COALESCE(al.detection_type, '')) = 'FRAUD'" in group_query
+        assert "HAVING MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR UPPER(COALESCE(al.detection_type, '')) = 'FRAUD' THEN 1 ELSE 0 END) = 1" in group_query

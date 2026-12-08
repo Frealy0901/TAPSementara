@@ -109,7 +109,7 @@ def api_workspace_badges():
 
     try:
         with get_db_cursor(commit=False) as cur:
-            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts WHERE UPPER(priority) = 'CRITICAL'")
+            cur.execute("SELECT COUNT(DISTINCT account_id) AS cnt FROM alerts")
             alert_accounts = int((cur.fetchone() or {}).get("cnt") or 0)
 
             cur.execute(
@@ -1871,17 +1871,26 @@ def _build_critical_accounts_payload(args, max_limit=500):
             has_analyst_filter = bool(analyst_filter and analyst_filter != "ALL" and analyst_filter.lower() != "anyone")
             needs_latest_grouping = has_status_filter or has_analyst_filter
 
+            fraud_row_cond = "UPPER(al.alert_type) = 'FRAUD' OR UPPER(COALESCE(al.detection_type, '')) = 'FRAUD'"
+            aml_row_cond = (
+                "UPPER(al.alert_type) = 'AML' OR UPPER(COALESCE(al.detection_type, '')) = 'AML' "
+                "OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')"
+            )
+            has_fraud_expr = f"MAX(CASE WHEN {fraud_row_cond} THEN 1 ELSE 0 END) = 1"
+            has_aml_expr = f"MAX(CASE WHEN {aml_row_cond} THEN 1 ELSE 0 END) = 1"
+            alert_type_case_sql = f"""
+                        CASE 
+                            WHEN {has_fraud_expr} AND {has_aml_expr} THEN 'FRAUD & AML'
+                            WHEN {has_fraud_expr} THEN 'FRAUD'
+                            ELSE 'AML'
+                        END AS alert_type
+            """
+
             having_clauses = []
             if type_filter == "FRAUD":
-                if needs_latest_grouping:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1")
-                else:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1")
+                having_clauses.append(has_fraud_expr)
             elif type_filter == "AML":
-                if needs_latest_grouping:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) = 'AML' OR (al.detection_type = 'AML' OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')) THEN 1 ELSE 0 END) = 1")
-                else:
-                    having_clauses.append("MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1")
+                having_clauses.append(has_aml_expr)
 
             latest_status_expr = "(ARRAY_AGG(al.status ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
             latest_assignee_expr = "(ARRAY_AGG(COALESCE(NULLIF(al.assignee, ''), 'Unassigned') ORDER BY al.created_at DESC, al.alert_id DESC))[1]"
@@ -1950,12 +1959,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 query_sql = f"""
                     SELECT 
                         al.account_id,
-                        CASE 
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1 
-                             AND MAX(CASE WHEN UPPER(al.alert_type) = 'AML' OR (al.detection_type = 'AML' OR (al.detection_type IS NULL AND UPPER(al.alert_type) != 'FRAUD')) THEN 1 ELSE 0 END) = 1 THEN 'FRAUD & AML'
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' OR al.detection_type = 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD'
-                            ELSE 'AML'
-                        END AS alert_type,
+                        {alert_type_case_sql},
                         CASE MAX(CASE UPPER(al.priority)
                             WHEN 'CRITICAL' THEN 4
                             WHEN 'HIGH' THEN 3
@@ -1988,12 +1992,7 @@ def _build_critical_accounts_payload(args, max_limit=500):
                 query_sql = f"""
                     SELECT 
                         al.account_id,
-                        CASE 
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1 
-                             AND MAX(CASE WHEN UPPER(al.alert_type) != 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD & AML'
-                            WHEN MAX(CASE WHEN UPPER(al.alert_type) = 'FRAUD' THEN 1 ELSE 0 END) = 1 THEN 'FRAUD'
-                            ELSE 'AML'
-                        END AS alert_type,
+                        {alert_type_case_sql},
                         CASE MAX(CASE UPPER(al.priority)
                             WHEN 'CRITICAL' THEN 4
                             WHEN 'HIGH' THEN 3
