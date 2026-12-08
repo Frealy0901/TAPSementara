@@ -56,7 +56,7 @@ async function refreshHealth() {
 
     if (data.ok) {
       if (dbPill) {
-        dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> MariaDB: ${dbConnected ? 'Connected' : 'Disconnected'}`;
+        dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> Supabase: ${dbConnected ? 'Connected' : 'Disconnected'}`;
       }
       if (modelPill) {
         modelPill.innerHTML = `<span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest`;
@@ -195,6 +195,7 @@ function handleFilesAdded(newFiles) {
         detectedType: 'detecting...',
         isValid: false,
         missingColumns: [],
+        qualityWarnings: [],
         rowCount: 0
       });
     }
@@ -242,8 +243,10 @@ function renderStagedFiles() {
     const typeBadgeClass = (type === 'customer' || type === 'account' || type === 'device' || type === 'merchant' || type === 'transaction')
       ? type : 'unknown';
 
-    const colBadge = item.isValid
-      ? '<span class="badge-valid-col ok">✓ Valid</span>'
+    const colBadge = item.isValid && item.qualityWarnings?.length
+      ? `<span class="badge-valid-col" style="background:rgba(245,158,11,.12);color:var(--amber)" title="${escapeHtml(item.qualityWarnings.join('; '))}">⚠ Karantina baris</span>`
+      : item.isValid
+        ? '<span class="badge-valid-col ok">✓ Valid</span>'
       : (item.missingColumns && item.missingColumns.length > 0)
         ? `<span class="badge-valid-col err" title="Kurang: ${item.missingColumns.join(', ')}">✕ Kolom Kurang</span>`
         : '<span class="badge-valid-col" style="background:var(--bg-secondary);color:var(--text-muted)">Memeriksa...</span>';
@@ -302,6 +305,7 @@ async function triggerDatasetDetection() {
             matched.detectedType = df.detected_type;
             matched.isValid = df.is_valid;
             matched.missingColumns = df.missing_columns || [];
+            matched.qualityWarnings = df.quality_warnings || [];
             matched.rowCount = df.row_count || 0;
           }
         });
@@ -544,7 +548,7 @@ async function executeUnifiedUpload() {
   }
 
   try {
-    updateStage(2, 'Tahap 2: Ingesti ke Database MariaDB...', 35);
+    updateStage(2, 'Tahap 2: Ingesti ke Supabase PostgreSQL...', 35);
     await new Promise(r => setTimeout(r, 400));
 
     updateStage(3, 'Tahap 3 & 4: Mengeksekusi Dual ML Pipelines...', 60);
@@ -590,7 +594,16 @@ async function executeUnifiedUpload() {
   } catch (err) {
     console.error('Unified upload failed:', err);
     const msg = err.error || err.message || 'Gagal memproses Unified Upload.';
-    showValidationMsg('error', msg);
+    const qualitySummary = err.quarantined_rows !== undefined
+      ? ` Baris diterima: ${formatNumber(err.accepted_rows || 0)}; dikarantina: ${formatNumber(err.quarantined_rows)}.`
+      : '';
+    showValidationMsg(
+      err.overall_status === 'QUARANTINED' ? 'warning' : 'error',
+      `${msg}${qualitySummary}`
+    );
+    if (err.quarantine_url || err.batch_id) {
+      appendQuarantineDownloadButton(err.batch_id);
+    }
     toast(msg, 'err');
   } finally {
     submitBtn.disabled = false;
@@ -613,7 +626,29 @@ function displayUnifiedResults(data) {
   $('#resBatchId') && ($('#resBatchId').textContent = data.batch_id || '—');
   $('#resBatchType') && ($('#resBatchType').textContent = (data.upload_type || 'DUAL').toUpperCase());
   $('#resTotalTx') && ($('#resTotalTx').textContent = formatNumber(data.total_transactions || data.total_rows || 0));
-  $('#resOverallStatus') && ($('#resOverallStatus').textContent = (data.overall_status || 'COMPLETED').toUpperCase());
+  const overallStatus = (data.overall_status || 'COMPLETED').toUpperCase();
+  const overallStatusElement = $('#resOverallStatus');
+  if (overallStatusElement) {
+    overallStatusElement.textContent = overallStatus;
+    overallStatusElement.className = overallStatus === 'COMPLETED'
+      ? 'status closed'
+      : 'status in-progress';
+  }
+  const qualityPanel = $('#qualityResultPanel');
+  if (qualityPanel) {
+    const quarantinedCount = Number(data.quarantined_rows || 0);
+    qualityPanel.style.display = data.accepted_rows !== undefined || quarantinedCount > 0 ? 'block' : 'none';
+    $('#resAcceptedRows') && ($('#resAcceptedRows').textContent = formatNumber(data.accepted_rows || 0));
+    $('#resQuarantinedRows') && ($('#resQuarantinedRows').textContent = formatNumber(quarantinedCount));
+    $('#resReceivedRows') && ($('#resReceivedRows').textContent = formatNumber(
+      Number(data.accepted_rows || 0) + quarantinedCount
+    ));
+    const downloadButton = $('#downloadQuarantineBtn');
+    if (downloadButton) {
+      downloadButton.style.display = quarantinedCount > 0 ? 'inline-flex' : 'none';
+      downloadButton.onclick = () => downloadQuarantineForBatch(data.batch_id);
+    }
+  }
 
   // Fraud Result Card
   const cardFraud = $('#cardFraudPipeline');
@@ -627,6 +662,28 @@ function displayUnifiedResults(data) {
     $('#resFraudStatus') && ($('#resFraudStatus').textContent = 'NOT APPLICABLE');
     $('#resFraudDetected') && ($('#resFraudDetected').textContent = '—');
     $('#resFraudAlerts') && ($('#resFraudAlerts').textContent = '—');
+  }
+
+  function appendQuarantineDownloadButton(batchId) {
+    if (!batchId) return;
+    const box = $('#unifiedValidationMsg');
+    if (!box || box.querySelector('[data-quarantine-download]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn secondary small';
+    button.dataset.quarantineDownload = 'true';
+    button.textContent = 'Unduh Baris Karantina';
+    button.addEventListener('click', () => downloadQuarantineForBatch(batchId));
+    box.appendChild(button);
+  }
+
+  async function downloadQuarantineForBatch(batchId) {
+    try {
+      await API.downloadQuarantine(batchId);
+      toast('File karantina berhasil diunduh.', 'ok');
+    } catch (error) {
+      toast(error.error || 'Gagal mengunduh file karantina.', 'err');
+    }
   }
 
   // AML Result Card

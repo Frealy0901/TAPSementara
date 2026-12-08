@@ -136,7 +136,7 @@ def health():
     """System health check: verifies database, ML model, and dataset connectivity."""
     model, load_err, aml_model, aml_err = get_models()
     fraud_model, fraud_err = get_fraud_model()
-    active_model = aml_model if aml_model is not None else model
+    active_model = model if model is not None else aml_model
     if active_model is None:
         return jsonify({"ok": False, "error": aml_err or load_err or "Model belum dilatih."}), 503
 
@@ -146,14 +146,14 @@ def health():
         rows = 0
 
     db_status = check_connection() if MYSQL_AVAILABLE else {"ok": False, "error": "Modul db tidak tersedia"}
-    model_name = SECONDARY_MODEL_PATH.name if aml_model is not None else PRIMARY_MODEL_PATH.name
+    model_name = PRIMARY_MODEL_PATH.name if model is not None else SECONDARY_MODEL_PATH.name
     fraud_model_name = FRAUD_MODEL_PATH.name if FRAUD_MODEL_PATH is not None else None
 
     return jsonify({
         "ok": True,
         "model_type": type(getattr(active_model, "named_steps", {}).get("classifier", active_model)).__name__,
         "model_path": str(model_name),
-        "aml_model_path": str(SECONDARY_MODEL_PATH.name),
+        "aml_model_path": str(model_name),
         "fraud_model_path": str(fraud_model_name) if fraud_model_name else None,
         "feature_count": len(FEATURES),
         "scored_transaction_rows": rows,

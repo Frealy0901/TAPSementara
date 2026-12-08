@@ -34,33 +34,55 @@ def add_history_features(df: pd.DataFrame) -> pd.DataFrame:
     }
     positions = pd.Series(np.arange(n), index=df.index)
     for _, idx in df.groupby("account_id", sort=False, dropna=False).groups.items():
-        pos = positions.loc[idx].to_numpy(dtype=int)
-        times = df.loc[idx, "_tx_time"].astype("int64").to_numpy() / 1e9
-        amounts = pd.to_numeric(df.loc[idx, "amount_idr"], errors="coerce").fillna(0).to_numpy(dtype=float)
-        directions = df.loc[idx, "direction"].astype(str).str.upper().to_numpy()
+        group = df.loc[idx]
+        valid_time = group["_tx_time"].notna().to_numpy()
+        if not valid_time.any():
+            continue
+        pos = positions.loc[idx].to_numpy(dtype=int)[valid_time]
+        times = (
+            group["_tx_time"].to_numpy(dtype="datetime64[ns]")[valid_time]
+            .astype(np.int64)
+            / 1e9
+        )
+        amounts = pd.to_numeric(group["amount_idr"], errors="coerce").fillna(0).to_numpy(dtype=float)[valid_time]
+        directions = group["direction"].astype(str).str.upper().to_numpy()[valid_time]
+        row_numbers = np.arange(len(times))
+        left1 = np.searchsorted(times, times - 3600, side="left")
+        left24 = np.searchsorted(times, times - 86400, side="left")
         prefix_all = np.concatenate(([0.0], np.cumsum(amounts)))
         prefix_in = np.concatenate(([0.0], np.cumsum(np.where(directions == "IN", amounts, 0.0))))
         prefix_out = np.concatenate(([0.0], np.cumsum(np.where(directions == "OUT", amounts, 0.0))))
-        for j, t in enumerate(times):
-            left1 = int(np.searchsorted(times, t - 3600, side="left"))
-            left24 = int(np.searchsorted(times, t - 86400, side="left"))
-            results["prior_tx_count_1h"][pos[j]] = max(0, j - left1)
-            results["prior_tx_count_24h"][pos[j]] = max(0, j - left24)
-            results["prior_amount_idr_1h"][pos[j]] = prefix_all[j] - prefix_all[left1]
-            results["prior_amount_idr_24h"][pos[j]] = prefix_all[j] - prefix_all[left24]
-            results["prior_in_amount_idr_24h"][pos[j]] = prefix_in[j] - prefix_in[left24]
-            results["prior_out_amount_idr_24h"][pos[j]] = prefix_out[j] - prefix_out[left24]
-            if j > 0:
-                results["minutes_since_previous_tx"][pos[j]] = max(0.0, (t - times[j - 1]) / 60.0)
+        results["prior_tx_count_1h"][pos] = np.maximum(0, row_numbers - left1)
+        results["prior_tx_count_24h"][pos] = np.maximum(0, row_numbers - left24)
+        results["prior_amount_idr_1h"][pos] = prefix_all[row_numbers] - prefix_all[left1]
+        results["prior_amount_idr_24h"][pos] = prefix_all[row_numbers] - prefix_all[left24]
+        results["prior_in_amount_idr_24h"][pos] = prefix_in[row_numbers] - prefix_in[left24]
+        results["prior_out_amount_idr_24h"][pos] = prefix_out[row_numbers] - prefix_out[left24]
+        if len(times) > 1:
+            results["minutes_since_previous_tx"][pos[1:]] = np.maximum(
+                0.0, np.diff(times) / 60.0
+            )
     for col, vals in results.items():
         df[col] = vals
     return df
 
 
-def load_and_enrich_data(max_rows: Optional[int] = None) -> pd.DataFrame:
+def load_and_enrich_data(
+    max_rows: Optional[int] = None,
+    dataset_name: Optional[str] = None,
+) -> pd.DataFrame:
     """Load relational datasets and construct the 46-feature training matrix."""
     print("Membaca dataset transaksi dan referensi...")
-    tx_path = resolve_dataset_path("FCIP_Transaction_350000_FK_FIXED.csv") or TX_FILE
+    if dataset_name:
+        tx_path = resolve_dataset_path(dataset_name)
+        if tx_path is None:
+            raise FileNotFoundError(f"Dataset transaksi tidak ditemukan: {dataset_name}")
+    else:
+        tx_path = (
+            resolve_dataset_path("FCIP_Transaction_350000_FK_FIXED.csv")
+            or resolve_dataset_path("FCIP_Transaction_SYNTHETIC_100000.csv")
+            or TX_FILE
+        )
     acc_path = resolve_dataset_path("FCIP_E04_Account_Wallet_FINAL_15000.csv") or ACCOUNT_FILE
     cust_path = resolve_dataset_path("customer_10000_fcip_synthetic.csv") or CUSTOMER_FILE
     dev_path = resolve_dataset_path("FCIP_Device_10000_FINAL.csv") or DEVICE_FILE
@@ -138,4 +160,5 @@ def load_and_enrich_data(max_rows: Optional[int] = None) -> pd.DataFrame:
     for feature, source in mapping.items():
         tx[feature] = tx[source] if source in tx.columns else np.nan
 
+    tx.attrs["dataset_source"] = tx_path.name
     return tx

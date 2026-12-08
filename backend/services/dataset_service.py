@@ -192,7 +192,7 @@ def score_and_integrate_dataset(
     upload["log_amount_idr"] = np.log1p(upload["amount_idr"].clip(lower=0))
 
     already_has_features = all(f in upload.columns for f in FEATURES)
-    if aml_model is not None:
+    if model is None and aml_model is not None:
         # AML inference uses transaction-level fields and does not depend on
         # the optional reference tables used by the legacy FCIP model.
         feat_df = None
@@ -280,7 +280,7 @@ def score_and_integrate_dataset(
             else:
                 feat_df[col] = np.nan
 
-    if aml_model is not None:
+    if model is None and aml_model is not None:
         aml_X = prepare_aml_features(upload)
         model_features = getattr(aml_model, "feature_names_in_", None)
         if model_features is not None:
@@ -288,10 +288,14 @@ def score_and_integrate_dataset(
         aml_classes = list(aml_model.classes_)
         aml_susp_idx = aml_classes.index(1) if 1 in aml_classes else aml_classes.index(np.int64(1))
         probabilities = aml_model.predict_proba(aml_X)[:, aml_susp_idx]
-    else:
+        decision_threshold = float(getattr(aml_model, "decision_threshold_", 0.5))
+    elif model is not None:
         classes = list(model.classes_)
         suspicious_idx = classes.index(1) if 1 in classes else classes.index(np.int64(1))
         probabilities = model.predict_proba(feat_df[FEATURES])[:, suspicious_idx]
+        decision_threshold = float(getattr(model, "decision_threshold_", 0.5))
+    else:
+        raise ValueError("Model AML v3 dan model legacy tidak tersedia.")
 
     def text_column(column: str, default: str) -> pd.Series:
         values = upload[column] if column in upload.columns else pd.Series(default, index=upload.index)
@@ -310,7 +314,9 @@ def score_and_integrate_dataset(
     new_scored = pd.DataFrame({
         "transaction_id": upload["transaction_id"].astype(str),
         "account_id": upload["account_id"].astype(str),
+        "customer_id": upload["customer_id"].astype("string") if "customer_id" in upload.columns else pd.Series(pd.NA, index=upload.index, dtype="string"),
         "merchant_id": upload["merchant_id"].astype(str),
+        "counterparty_id": upload["counterparty_id"].astype("string") if "counterparty_id" in upload.columns else pd.Series(pd.NA, index=upload.index, dtype="string"),
         "device_id": upload["device_id"].astype("string"),
         "transaction_time": upload["_tx_time"].dt.strftime("%Y-%m-%d %H:%M:%S"),
         "amount_idr": upload["amount_idr"],
@@ -322,7 +328,7 @@ def score_and_integrate_dataset(
         "risk_score": probabilities,
         "risk_percent": np.round(probabilities * 100, 2),
         "risk_level": [compute_risk_level(s) for s in probabilities],
-        "prediction": np.where(probabilities >= 0.5, "SUSPICIOUS", "NORMAL"),
+        "prediction": np.where(probabilities >= decision_threshold, "SUSPICIOUS", "NORMAL"),
         "is_edge_case": source_label_val.str.upper().eq("EDGE_CASE"),
         "is_heldout_test_period": False,
         "is_uploaded": True,

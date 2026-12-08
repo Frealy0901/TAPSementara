@@ -15,7 +15,7 @@
       <p class="page-subtitle">Automatic Dataset Recognition, Relational Validation, and Dual Pipeline Execution</p>
     </div>
     <div class="header-status-group">
-      <div class="status-pill" id="healthDbPill"><span class="dot green"></span> MariaDB: Connected</div>
+      <div class="status-pill" id="healthDbPill"><span class="dot cyan"></span> Supabase: Checking</div>
       <div class="status-pill" id="healthModelPill"><span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest</div>
       <button class="btn secondary small" id="refreshHealthTop" type="button">Check Health</button>
     </div>
@@ -51,8 +51,8 @@
         <h3>Automatic Recognition, Relational Validation &amp; Dual Pipeline Execution</h3>
       </div>
       <p>
-        Platform FCIP secara otomatis menganalisis header kolom dan konten data untuk mengenali jenis dataset 
-        (<em>Customer, Account/Wallet, Device, Merchant, atau Transaction</em>). Pengguna dapat mengunggah 1 file atau banyak file sekaligus tanpa memikirkan pemisahan form Fraud dan AML. Atribut yang ditampilkan di bawah merupakan kolom kunci pengenalan; seluruh kolom lengkap pada CSV tetap diingesti ke MariaDB dan diproses menjadi 46 fitur relasional.
+        Platform FCIP secara otomatis menganalisis header kolom dan konten data untuk mengenali jenis dataset
+        (<em>Customer, Account/Wallet, Device, Merchant, atau Transaction</em>). Pengguna dapat mengunggah 1 file atau banyak file sekaligus tanpa memikirkan pemisahan form Fraud dan AML. Atribut yang ditampilkan di bawah merupakan kolom kunci pengenalan; data yang valid diproses melalui pipeline dan disimpan ke Supabase PostgreSQL.
       </p>
       <div class="supported-datasets-grid" style="grid-template-columns: repeat(5, 1fr);">
         <div class="dataset-pill" id="badgeCust">
@@ -153,7 +153,7 @@
           <!-- REAL-TIME 6-STAGE PIPELINE TRACKER -->
           <div class="pipeline-stages-list" id="pipelineStagesList">
             <div class="stage-item" id="stage1"><span class="stage-dot">1</span> <span>Tahap 1: Validasi Integritas Relasional</span></div>
-            <div class="stage-item" id="stage2"><span class="stage-dot">2</span> <span>Tahap 2: Ingesti ke Database MariaDB</span></div>
+            <div class="stage-item" id="stage2"><span class="stage-dot">2</span> <span>Tahap 2: Ingesti ke Supabase PostgreSQL</span></div>
             <div class="stage-item" id="stage3"><span class="stage-dot">3</span> <span>Tahap 3: Fraud ML Pipeline (Isolation Forest)</span></div>
             <div class="stage-item" id="stage4"><span class="stage-dot">4</span> <span>Tahap 4: AML ML Pipeline (Random Forest)</span></div>
             <div class="stage-item" id="stage5"><span class="stage-dot">5</span> <span>Tahap 5: Pembuatan Alert FCIP</span></div>
@@ -273,6 +273,21 @@
         </div>
       </div>
 
+      <div class="panel" id="qualityResultPanel" style="display:none;margin-top:14px">
+        <div class="panel-head">
+          <div>
+            <h2>Kualitas Data Upload</h2>
+            <p>Baris yang dikarantina tidak ikut dinilai model.</p>
+          </div>
+          <button type="button" class="btn secondary small" id="downloadQuarantineBtn" style="display:none">Unduh Baris Karantina</button>
+        </div>
+        <div class="summary-grid">
+          <div><small>Baris diterima</small><strong id="resAcceptedRows">0</strong></div>
+          <div><small>Baris dikarantina</small><strong id="resQuarantinedRows">0</strong></div>
+          <div><small>Total baris masuk</small><strong id="resReceivedRows">0</strong></div>
+        </div>
+      </div>
+
       <!-- DUAL PIPELINE DETAILED CARDS -->
       <div class="dual-pipeline-grid" style="margin-top:14px">
         
@@ -292,7 +307,7 @@
               <span class="p-lbl">Fraud Alerts Dibuat</span>
             </div>
           </div>
-          <div class="pipe-foot" id="resFraudFoot">Dievaluasi via Isolation Forest (46 fitur)</div>
+          <div class="pipe-foot" id="resFraudFoot">Dievaluasi dengan Random Forest v3 pada data sintetis</div>
         </div>
 
         <!-- AML PIPELINE CARD -->

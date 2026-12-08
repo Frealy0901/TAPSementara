@@ -13,10 +13,9 @@ import numpy as np
 import pandas as pd
 
 from backend.aml.random_forest import FEATURES, NUMERIC, compute_risk_level
-from backend.fraud.isolation_forest import FraudIsolationForest
 from backend.config.paths import (
-    MODEL_PATH,
     PRIMARY_MODEL_PATH,
+    PRIMARY_MODEL_FALLBACK_PATH,
     SECONDARY_MODEL_PATH,
     LEGACY_MODEL_PATH,
     METRICS_PATH,
@@ -42,7 +41,11 @@ def get_models() -> Tuple[Any, Optional[str], Any, Optional[str]]:
 
     if _MODEL is None and _MODEL_LOAD_ERROR is None:
         model_file = None
-        for cand in [PRIMARY_MODEL_PATH, SECONDARY_MODEL_PATH, LEGACY_MODEL_PATH, MODEL_PATH]:
+        for cand in [
+            PRIMARY_MODEL_PATH,
+            PRIMARY_MODEL_FALLBACK_PATH,
+            LEGACY_MODEL_PATH,
+        ]:
             if cand.exists():
                 model_file = cand
                 break
@@ -77,7 +80,7 @@ def get_model():
 
 
 def get_fraud_model() -> Tuple[Any, Optional[str]]:
-    """Loads and returns the Fraud Isolation Forest model."""
+    """Loads and returns the fraud classification model."""
     global _FRAUD_MODEL, _FRAUD_LOAD_ERROR
     if _FRAUD_MODEL is None and _FRAUD_LOAD_ERROR is None:
         if FRAUD_MODEL_PATH.exists():
@@ -86,7 +89,7 @@ def get_fraud_model() -> Tuple[Any, Optional[str]]:
             except Exception as exc:
                 _FRAUD_LOAD_ERROR = f"{type(exc).__name__}: {exc}"
         else:
-            _FRAUD_LOAD_ERROR = "Fraud Isolation Forest model not found"
+            _FRAUD_LOAD_ERROR = "Fraud classification model not found"
     return _FRAUD_MODEL, _FRAUD_LOAD_ERROR
 
 
@@ -148,7 +151,7 @@ def predict_transaction(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         return {"ok": False, "error": "Transaction harus objek JSON"}, 400
 
     transaction = dict(raw_tx)
-    threshold_input = payload.get("threshold", 0.5)
+    threshold_input = payload.get("threshold", getattr(model, "decision_threshold_", 0.5))
 
     try:
         threshold = float(threshold_input)
@@ -203,7 +206,7 @@ def predict_transaction(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
 
 
 def predict_fraud_transaction(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
-    """Scores a single transaction against the Fraud Isolation Forest anomaly detection model."""
+    """Scores a single transaction against the trained Fraud classification model."""
     model, load_error = get_fraud_model()
     if model is None:
         return {"ok": False, "error": load_error or "Model Fraud belum tersedia"}, 503
@@ -216,7 +219,7 @@ def predict_fraud_transaction(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], 
         return {"ok": False, "error": "Transaction harus objek JSON"}, 400
 
     transaction = dict(raw_tx)
-    threshold_input = payload.get("threshold", 0.5)
+    threshold_input = payload.get("threshold", getattr(model, "decision_threshold_", 0.5))
 
     try:
         threshold = float(threshold_input)
@@ -261,7 +264,7 @@ def predict_fraud_transaction(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], 
 
     return {
         "ok": True,
-        "model": "FraudIsolationForest",
+        "model": getattr(model, "model_name", "FraudRandomForest"),
         "prediction": "SUSPICIOUS" if score >= threshold else "NORMAL",
         "risk_score": round(score, 6),
         "risk_percent": round(score * 100, 2),

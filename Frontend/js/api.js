@@ -98,6 +98,18 @@ const API = {
   async getModelMetrics() {
     return this.getJson('/api/model-metrics');
   },
+  async getRules() {
+    return this.getJson('/api/rules');
+  },
+  async createRule(rule) {
+    return this.postJson('/api/rules', rule);
+  },
+  async setRuleActive(ruleId, active) {
+    return this.postJson(`/api/rules/${encodeURIComponent(ruleId)}/active`, { active });
+  },
+  async evaluateRules(transaction) {
+    return this.postJson('/api/rules/evaluate', { transaction });
+  },
 
   // Datasets & Prediction
   async getDatasets() {
@@ -105,6 +117,28 @@ const API = {
   },
   async getDatasetHistory() {
     return this.getJson('/api/datasets/history');
+  },
+  async resolveEntities(customers) {
+    return this.postJson('/api/entities/resolve', { customers });
+  },
+  async getPartyRisk(partyType, uploadId = '') {
+    const query = uploadId ? `?upload_id=${encodeURIComponent(uploadId)}` : '';
+    return this.getJson(`/api/party-risk/${encodeURIComponent(partyType)}${query}`);
+  },
+  async getTransactionGraph(maxEdges = 500, uploadId = '') {
+    const params = new URLSearchParams({ max_edges: String(maxEdges) });
+    if (uploadId) params.set('upload_id', uploadId);
+    return this.getJson(`/api/transaction-graph?${params.toString()}`);
+  },
+  async getModelMonitoring(uploadId = '') {
+    const query = uploadId ? `?upload_id=${encodeURIComponent(uploadId)}` : '';
+    return this.getJson(`/api/model-monitoring${query}`);
+  },
+  async screenParty(name, threshold = 0.78) {
+    return this.postJson('/api/screening', { name, threshold });
+  },
+  async getDemoWatchlist() {
+    return this.getJson('/api/screening/watchlist');
   },
   async detectDatasets(formData) {
     const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
@@ -140,6 +174,22 @@ const API = {
       body: formData
     });
     return res.json();
+  },
+  async downloadQuarantine(datasetId) {
+    const res = await this.fetch(`/api/datasets/${encodeURIComponent(datasetId)}/quarantine`);
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw error;
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `${datasetId}_quarantine.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   },
   async uploadFraud(formData) {
     const token = localStorage.getItem('fcip_token') || sessionStorage.getItem('fcip_token');
