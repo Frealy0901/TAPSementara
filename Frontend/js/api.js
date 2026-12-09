@@ -98,6 +98,9 @@ const API = {
   async getModelMetrics() {
     return this.getJson('/api/model-metrics');
   },
+  async getFraudMetrics() {
+    return this.getJson('/api/fraud-metrics');
+  },
   async getRules() {
     return this.getJson('/api/rules');
   },
@@ -211,8 +214,15 @@ const API = {
   async processDataset(datasetId) {
     return this.postJson('/api/datasets/process', { dataset_id: datasetId });
   },
-  async predict(transaction, threshold = 0.5) {
-    return this.postJson('/api/predict', { transaction, threshold });
+  async predict(transaction, threshold = null) {
+    const body = { transaction };
+    if (threshold !== null && threshold !== undefined) body.threshold = threshold;
+    return this.postJson('/api/predict', body);
+  },
+  async predictFraud(transaction, threshold = null) {
+    const body = { transaction };
+    if (threshold !== null && threshold !== undefined) body.threshold = threshold;
+    return this.postJson('/api/predict/fraud', body);
   },
   async generateDummy() {
     return this.postJson('/api/dummy/generate', {});

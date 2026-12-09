@@ -24,7 +24,7 @@ def predict_one():
 
 @predict_bp.post("/api/predict/fraud")
 def predict_one_fraud():
-    """Scores a single transaction against the FCIP Fraud Isolation Forest pipeline."""
+    """Scores a single transaction against the FCIP Fraud Random Forest pipeline."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({"ok": False, "error": "Body harus objek JSON"}), 400

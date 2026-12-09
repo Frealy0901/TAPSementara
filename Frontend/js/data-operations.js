@@ -4,29 +4,68 @@
  */
 'use strict';
 
-// 46 Feature schema sample for Tab 2 diagnostic inference
+// 46 Feature schema samples for Tab 2 diagnostic inference (grounded in V3 test set schema)
 const exampleTransaction = {
-  "hour": 14, "day_of_week": 1, "log_amount_idr": 18.42, "fx_rate_reference": 1.0,
-  "account_age_days": 540, "customer_tenure_days": 720, "customer_kyc_completeness_score": 0.9,
-  "device_age_days": 180, "merchant_age_days": 1200, "merchant_outlet_count": 3,
-  "prior_tx_count_1h": 2, "prior_tx_count_24h": 8, "prior_amount_idr_1h": 5000000,
-  "prior_amount_idr_24h": 25000000, "prior_in_amount_idr_24h": 10000000, "prior_out_amount_idr_24h": 15000000,
-  "minutes_since_previous_tx": 25, "customer_record_available_at_tx": 1, "device_seen_before_tx": 1,
-  "merchant_opened_before_tx": 1, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
-  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "PAYMENT_GATEWAY",
-  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "individu",
-  "customer_occupation": "Employee", "customer_income_band": "10-25M", "customer_nationality": "ID",
+  "hour": 13, "day_of_week": 1, "log_amount_idr": 14.2707, "fx_rate_reference": 1.0,
+  "account_age_days": 644.5419, "customer_tenure_days": 1299.5419, "customer_kyc_completeness_score": 92.59,
+  "device_age_days": 628.9131, "merchant_age_days": 1533.5419, "merchant_outlet_count": 1,
+  "prior_tx_count_1h": 0.0, "prior_tx_count_24h": 0.0, "prior_amount_idr_1h": 0.0,
+  "prior_amount_idr_24h": 0.0, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 0.0,
+  "minutes_since_previous_tx": 3546.4, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
+  "merchant_opened_before_tx": 1.0, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
+  "transaction_type": "CASH_WITHDRAWAL", "counterparty_country": "ID", "source_system_code": "MERCHANT_PLATFORM",
+  "account_type": "wallet", "account_currency": "IDR", "account_owner_type": "individu",
+  "customer_occupation": "Civil Servant", "customer_income_band": "<5M", "customer_nationality": "ID",
   "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "MOBILE_PHONE",
-  "device_os_family": "ANDROID", "device_app_version": "4.1.0", "device_is_emulator_flag": "False",
-  "device_is_rooted_flag": "False", "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "5411",
-  "merchant_mcc_description": "Grocery Stores, Supermarkets", "merchant_volume_band": "100K-500K",
-  "merchant_ticket_band": "250K-1M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID"
+  "device_os_family": "IOS", "device_app_version": "5.1.0", "device_is_emulator_flag": false,
+  "device_is_rooted_flag": false, "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "4121",
+  "merchant_mcc_description": "Taxicabs and Limousines", "merchant_volume_band": "<100K",
+  "merchant_ticket_band": "<250K", "merchant_operating_hours": "07:00-21:00", "merchant_mcc_flag": "VALID"
 };
 
-// Global state for Unified Data Upload
+const exampleAmlHighRisk = {
+  "hour": 13, "day_of_week": 1, "log_amount_idr": 14.0902, "fx_rate_reference": 1.0,
+  "account_age_days": 946.5679, "customer_tenure_days": 1147.5679, "customer_kyc_completeness_score": 91.41,
+  "device_age_days": 612.5278, "merchant_age_days": 561.5679, "merchant_outlet_count": 1,
+  "prior_tx_count_1h": 1.0, "prior_tx_count_24h": 1.0, "prior_amount_idr_1h": 4659971.94,
+  "prior_amount_idr_24h": 4659971.94, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 4659971.94,
+  "minutes_since_previous_tx": 6.0, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
+  "merchant_opened_before_tx": 1.0, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
+  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "PAYMENT_GATEWAY",
+  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "badan usaha",
+  "customer_occupation": "Teacher", "customer_income_band": "10-25M", "customer_nationality": "ID",
+  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "DESKTOP_WEB",
+  "device_os_family": "WINDOWS", "device_app_version": "WEB-2026.03", "device_is_emulator_flag": false,
+  "device_is_rooted_flag": false, "device_specificity_flag": "SHARED_KNOWN", "merchant_mcc": "4789",
+  "merchant_mcc_description": "Transportation Services", "merchant_volume_band": "100K-500K",
+  "merchant_ticket_band": "<500K", "merchant_operating_hours": "10:00-22:00", "merchant_mcc_flag": "VALID"
+};
+
+const exampleFraudBurst = {
+  "hour": 13, "day_of_week": 1, "log_amount_idr": 15.7677, "fx_rate_reference": 1.0,
+  "account_age_days": 909.553, "customer_tenure_days": 1039.553, "customer_kyc_completeness_score": 98.53,
+  "device_age_days": 351.9593, "merchant_age_days": 762.553, "merchant_outlet_count": 1,
+  "prior_tx_count_1h": 2.0, "prior_tx_count_24h": 2.0, "prior_amount_idr_1h": 7186107.1842,
+  "prior_amount_idr_24h": 7186107.1842, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 7186107.1842,
+  "minutes_since_previous_tx": 5.0, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
+  "merchant_opened_before_tx": 1.0, "direction": "IN", "currency_original": "IDR", "channel": "WEB_PORTAL",
+  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "WALLET_CORE",
+  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "individu",
+  "customer_occupation": "Trader", "customer_income_band": "<5M", "customer_nationality": "ID",
+  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "MOBILE_PHONE",
+  "device_os_family": "ANDROID", "device_app_version": "5.0.0", "device_is_emulator_flag": false,
+  "device_is_rooted_flag": true, "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "7011",
+  "merchant_mcc_description": "Hotels and Motels", "merchant_volume_band": "500K-2M",
+  "merchant_ticket_band": "1M-5M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID"
+};
+
+// Global state for Unified Data Upload & V3 Metrics
 let stagedFiles = [];
 let detectionResult = null;
 let lastProcessedTransactions = [];
+let cachedAmlMetrics = null;
+let cachedFraudMetrics = null;
+let activeEvalFilter = 'both';
 
 function formatFileSize(bytes) {
   if (!bytes || isNaN(bytes)) return '0 B';
@@ -44,34 +83,272 @@ function formatRupiah(amount) {
 }
 
 // =========================================================================
-// 1. HEALTH & SYSTEM STATUS
+// 1. HEALTH & V3 MODEL METRICS
 // =========================================================================
+function fmtMetric4(val) {
+  const num = Number(val);
+  return Number.isFinite(num) ? num.toFixed(4).replace('.', ',') : '—';
+}
+
+function fmtPct(val, digits = 2) {
+  const num = Number(val);
+  return Number.isFinite(num) ? `${(num * 100).toFixed(digits).replace('.', ',')}%` : '—';
+}
+
+function formatShortPeriod(startStr, endStr) {
+  if (!startStr || !endStr) return '—';
+  const fmt = (raw) => {
+    const dt = new Date(String(raw).replace(' ', 'T') + 'Z');
+    if (Number.isNaN(dt.getTime())) return String(raw).slice(0, 10);
+    return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  };
+  return `${fmt(startStr)} – ${fmt(endStr)}`;
+}
+
 async function refreshHealth() {
   try {
-    const data = await API.getHealth();
+    const [data, amlRes, fraudRes] = await Promise.all([
+      API.getHealth().catch(() => null),
+      API.getModelMetrics().catch(() => null),
+      API.getFraudMetrics().catch(() => null),
+    ]);
+
+    if (amlRes?.ok && amlRes.metrics) cachedAmlMetrics = amlRes.metrics;
+    if (fraudRes?.ok && fraudRes.metrics) cachedFraudMetrics = fraudRes.metrics;
+
     const dbPill = $('#healthDbPill');
     const modelPill = $('#healthModelPill');
     const modelTag = $('#modelTag');
-    const dbConnected = Boolean(data.database_connected || data.database?.ok);
 
-    if (data.ok) {
+    if (data?.ok) {
+      const dbConnected = Boolean(data.database_connected || data.database?.ok);
+      const amlReady = Boolean(data.models?.aml);
+      const fraudReady = Boolean(data.models?.fraud || data.fraud_model_ready);
+      const bothReady = amlReady && fraudReady;
+
       if (dbPill) {
         dbPill.innerHTML = `<span class="dot ${dbConnected ? 'green' : 'red'}"></span> Supabase: ${dbConnected ? 'Connected' : 'Disconnected'}`;
       }
       if (modelPill) {
-        modelPill.innerHTML = `<span class="dot cyan"></span> Dual Pipeline: Isolation Forest &amp; Random Forest`;
+        modelPill.innerHTML = `<span class="dot ${bothReady ? 'cyan' : 'amber'}"></span> Dual Pipeline: Supervised Random Forest V3 (AML &amp; Fraud)`;
       }
       if (modelTag) {
-        modelTag.className = 'tag green';
-        modelTag.textContent = 'Ready';
+        modelTag.className = bothReady ? 'tag green' : 'tag amber';
+        modelTag.textContent = bothReady ? 'V3 Ready' : 'Partial';
       }
-      $('#treeCount') && ($('#treeCount').textContent = 100);
-      $('#depthCount') && ($('#depthCount').textContent = 150);
-      $('#featureCount') && ($('#featureCount').textContent = 46);
+      if ($('#modelStatusText')) {
+        $('#modelStatusText').textContent = bothReady
+          ? `Aktif: ${data.aml_model_path || 'AML V3'} & ${data.fraud_model_path || 'Fraud V3'}`
+          : 'Salah satu model V3 belum termuat sepenuhnya.';
+      }
+      $('#featureCount') && ($('#featureCount').textContent = data.feature_count || 46);
     }
+
+    const amlTrees = cachedAmlMetrics?.parameters?.n_estimators || 150;
+    const amlThr = cachedAmlMetrics?.decision_threshold ?? 0.674719;
+    const fraudThr = cachedFraudMetrics?.decision_threshold ?? 0.694745;
+
+    $('#amlTreeCount') && ($('#amlTreeCount').textContent = amlTrees);
+    $('#amlThrMeta') && ($('#amlThrMeta').textContent = `Random Forest · Thr ${fmtPct(amlThr)}`);
+    $('#fraudTreeCount') && ($('#fraudTreeCount').textContent = 150);
+    $('#fraudThrMeta') && ($('#fraudThrMeta').textContent = `Random Forest · Thr ${fmtPct(fraudThr)}`);
+
+    const trRows = cachedAmlMetrics?.train_rows || cachedFraudMetrics?.train_rows || 70000;
+    const vaRows = cachedAmlMetrics?.validation_rows || cachedFraudMetrics?.validation_rows || 15000;
+    const teRows = cachedAmlMetrics?.test_rows || cachedFraudMetrics?.test_rows || 15000;
+    $('#splitSummaryCount') && ($('#splitSummaryCount').textContent = `${Math.round(trRows / 1000)}k / ${Math.round(vaRows / 1000)}k / ${Math.round(teRows / 1000)}k`);
+
+    const dsSource = cachedFraudMetrics?.dataset_source || cachedAmlMetrics?.dataset_source;
+    if (dsSource && $('#v3DatasetSource')) $('#v3DatasetSource').textContent = dsSource;
+
+    if (cachedFraudMetrics?.train_period_start) {
+      $('#trainPeriodText') && ($('#trainPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.train_period_start, cachedFraudMetrics.train_period_end));
+      $('#valPeriodText') && ($('#valPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.validation_period_start, cachedFraudMetrics.validation_period_end));
+      $('#testPeriodText') && ($('#testPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.test_period_start, cachedFraudMetrics.test_period_end));
+    }
+
+    $('#valThrHint') && ($('#valThrHint').textContent = `AML ${fmtPct(amlThr)} · Fraud ${fmtPct(fraudThr)}`);
+    $('#amlThresholdUsed') && ($('#amlThresholdUsed').textContent = fmtPct(amlThr));
+    $('#fraudThresholdUsed') && ($('#fraudThresholdUsed').textContent = fmtPct(fraudThr));
+
+    renderV3EvaluationCharts(activeEvalFilter);
   } catch (err) {
     console.warn('Health check error:', err);
   }
+}
+
+function buildEvalCardHtml(kind, metrics) {
+  if (!metrics) {
+    return `
+      <div class="eval-card ${kind}">
+        <div class="eval-card-head">
+          <div>
+            <strong>${kind === 'aml' ? 'AML Random Forest V3' : 'Fraud Random Forest V3'}</strong>
+            <small>Metrik JSON belum tersedia.</small>
+          </div>
+          <span class="tag gray">Unavailable</span>
+        </div>
+      </div>`;
+  }
+
+  const isAml = kind === 'aml';
+  const title = isAml ? 'AML Random Forest V3' : 'Fraud Random Forest V3';
+  const targetCol = isAml ? 'scenario_label' : (metrics.target_label_column || 'fraud_label');
+  const trainF1 = Number(isAml ? metrics.train_f1 : metrics.train_f1_suspicious) || 0;
+  const valF1 = Number(metrics.validation_f1_suspicious) || 0;
+  const testF1 = Number(metrics.test_f1_suspicious ?? metrics.f1_suspicious) || 0;
+  const trainAuc = Number(metrics.train_roc_auc) || 0;
+  const testAuc = Number(metrics.test_roc_auc) || 0;
+  const aucGap = Math.abs(trainAuc - testAuc);
+  const prAuc = Number(metrics.test_pr_auc) || 0;
+  const precision = Number(metrics.precision_suspicious) || 0;
+  const recall = Number(metrics.recall_suspicious) || 0;
+  const accuracy = Number(metrics.classification_report?.accuracy) || 0;
+  const thr = Number(metrics.decision_threshold) || 0.5;
+  const cm = Array.isArray(metrics.confusion_matrix) ? metrics.confusion_matrix : [[0, 0], [0, 0]];
+  const tn = Number(cm[0]?.[0]) || 0;
+  const fp = Number(cm[0]?.[1]) || 0;
+  const fn = Number(cm[1]?.[0]) || 0;
+  const tp = Number(cm[1]?.[1]) || 0;
+  const normalTotal = tn + fp || 1;
+  const suspTotal = fn + tp || 1;
+
+  let patternBlock = '';
+  if (!isAml && metrics.pattern_detection_rates && typeof metrics.pattern_detection_rates === 'object') {
+    const priorityOrder = [
+      'FRAUD_COMPROMISED_DEVICE',
+      'P03_RAPID_FUND_MOVEMENT',
+      'SUSPICIOUS_HARD_CASE',
+      'LEGITIMATE_RISK_LIKE_ACTIVITY',
+      'NORMAL',
+    ];
+    const rows = priorityOrder
+      .filter(k => metrics.pattern_detection_rates[k])
+      .map(k => ({ name: k, ...metrics.pattern_detection_rates[k] }));
+    if (rows.length) {
+      patternBlock = `
+        <div class="eval-subblock">
+          <div class="eval-sub-title">
+            <span>Deteksi per Pola Simulasi (Test)</span>
+            <small>Prevalensi Fraud: ${fmtPct(suspTotal / (metrics.test_rows || 15000), 1)}</small>
+          </div>
+          ${rows.map(r => {
+            const ratePct = Math.min(100, Math.max(0, Number(r.detection_rate || 0) * 100));
+            const barColor = ratePct >= 50 ? 'var(--red)' : ratePct >= 10 ? 'var(--amber)' : 'var(--accent-soft)';
+            return `
+              <div class="eval-bar-row">
+                <div class="eval-bar-lbl">
+                  <span>${escapeHtml(r.name)} (${formatNumber(r.detected_suspicious)}/${formatNumber(r.total)})</span>
+                  <strong>${fmtPct(r.detection_rate, 2)}</strong>
+                </div>
+                <div class="meter"><span style="width:${ratePct > 0 ? Math.max(2, ratePct) : 0}%;background:${barColor}"></span></div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    }
+  }
+
+  return `
+    <div class="eval-card ${kind}">
+      <div class="eval-card-head">
+        <div>
+          <strong>${title}</strong>
+          <small>Target: <code>${escapeHtml(targetCol)}</code> · Thr Validation: ${fmtMetric4(thr)}</small>
+        </div>
+        <span class="tag ${isAml ? 'cyan' : 'red'}">${escapeHtml(metrics.artifact_suffix || '_v3')}</span>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title">
+          <span>Progresi F1 SUSPICIOUS (Train → Val → Test)</span>
+          <small>Target optimasi threshold</small>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>1 · Train (70.000 baris)</span><strong>${fmtMetric4(trainF1)}</strong></div>
+          <div class="meter"><span style="width:${(trainF1 * 100).toFixed(1)}%;background:var(--accent)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>2 · Validation (15.000 baris)</span><strong>${fmtMetric4(valF1)}</strong></div>
+          <div class="meter"><span style="width:${(valF1 * 100).toFixed(1)}%;background:var(--amber)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>3 · Test (15.000 baris)</span><strong>${fmtMetric4(testF1)}</strong></div>
+          <div class="meter"><span style="width:${(testF1 * 100).toFixed(1)}%;background:var(--green)"></span></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title">
+          <span>Generalisasi ROC-AUC (Train vs Test)</span>
+          <span class="tag gray">Gap ${fmtMetric4(aucGap)}</span>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>Train ROC-AUC</span><strong>${fmtMetric4(trainAuc)}</strong></div>
+          <div class="meter"><span style="width:${(trainAuc * 100).toFixed(1)}%;background:var(--accent)"></span></div>
+        </div>
+        <div class="eval-bar-row">
+          <div class="eval-bar-lbl"><span>Test ROC-AUC</span><strong>${fmtMetric4(testAuc)}</strong></div>
+          <div class="meter"><span style="width:${(testAuc * 100).toFixed(1)}%;background:var(--green)"></span></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title"><span>Metrik Test Set (Threshold ${fmtMetric4(thr)})</span></div>
+        <div class="eval-kpi-strip">
+          <div class="eval-kpi-cell"><span>PR-AUC</span><strong>${fmtMetric4(prAuc)}</strong></div>
+          <div class="eval-kpi-cell"><span>Precision</span><strong>${fmtMetric4(precision)}</strong></div>
+          <div class="eval-kpi-cell"><span>Recall</span><strong>${fmtMetric4(recall)}</strong></div>
+          <div class="eval-kpi-cell"><span>Accuracy</span><strong>${fmtMetric4(accuracy)}</strong></div>
+        </div>
+      </div>
+
+      <div class="eval-subblock">
+        <div class="eval-sub-title"><span>Confusion Matrix Test (15.000 baris)</span></div>
+        <div class="cm-grid">
+          <div class="cm-head"></div>
+          <div class="cm-head">Pred NORMAL</div>
+          <div class="cm-head">Pred SUSPICIOUS</div>
+
+          <div class="cm-row-lbl">Akt NORMAL</div>
+          <div class="cm-cell tn"><strong>${formatNumber(tn)}</strong><small>Benar Normal (${((tn / normalTotal) * 100).toFixed(1)}%)</small></div>
+          <div class="cm-cell fp"><strong>${formatNumber(fp)}</strong><small>False Positive (${((fp / normalTotal) * 100).toFixed(1)}%)</small></div>
+
+          <div class="cm-row-lbl">Akt SUSPICIOUS</div>
+          <div class="cm-cell fn"><strong>${formatNumber(fn)}</strong><small>Terlewat / FN (${((fn / suspTotal) * 100).toFixed(1)}%)</small></div>
+          <div class="cm-cell tp"><strong>${formatNumber(tp)}</strong><small>Tertangkap / TP (${((tp / suspTotal) * 100).toFixed(1)}%)</small></div>
+        </div>
+      </div>
+
+      ${patternBlock}
+    </div>`;
+}
+
+function renderV3EvaluationCharts(filterMode = 'both') {
+  const grid = $('#v3EvaluationGrid');
+  if (!grid) return;
+
+  activeEvalFilter = filterMode;
+  grid.classList.toggle('single-col', filterMode !== 'both');
+
+  const cards = [];
+  if (filterMode === 'both' || filterMode === 'aml') {
+    cards.push(buildEvalCardHtml('aml', cachedAmlMetrics));
+  }
+  if (filterMode === 'both' || filterMode === 'fraud') {
+    cards.push(buildEvalCardHtml('fraud', cachedFraudMetrics));
+  }
+  grid.innerHTML = cards.join('');
+}
+
+function setupEvalSwitcher() {
+  const buttons = document.querySelectorAll('.eval-model-switch .eval-pill');
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      buttons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderV3EvaluationCharts(btn.getAttribute('data-eval-model') || 'both');
+    });
+  });
 }
 
 // =========================================================================
@@ -799,19 +1076,88 @@ async function loadUnifiedHistory() {
 }
 
 // =========================================================================
-// 10. SINGLE-TRANSACTION DIAGNOSTIC INFERENCE (JSON)
+// 10. SINGLE-TRANSACTION DIAGNOSTIC INFERENCE (DUAL V3: AML & FRAUD)
 // =========================================================================
+function updateSingleResultCard(prefix, res, disabledText = null) {
+  const card = $(`#${prefix}InfCard`);
+  const labelEl = $(`#${prefix}PredictionLabel`);
+  const numEl = $(`#${prefix}RiskNumber`);
+  const tierEl = $(`#${prefix}RiskTier`);
+  const meterEl = $(`#${prefix}RiskMeter`);
+  const msgEl = $(`#${prefix}PredictionMessage`);
+  const thrEl = $(`#${prefix}ThresholdUsed`);
+
+  if (disabledText) {
+    if (card) card.style.opacity = '0.45';
+    if (labelEl) { labelEl.textContent = 'SKIPPED'; labelEl.className = 'result-label'; }
+    if (numEl) numEl.textContent = '—';
+    if (tierEl) { tierEl.textContent = 'Nonaktif'; tierEl.className = 'tag gray'; }
+    if (meterEl) { meterEl.style.width = '0%'; }
+    if (msgEl) msgEl.textContent = disabledText;
+    return;
+  }
+
+  if (card) card.style.opacity = '1';
+  const score = Number(res.risk_score || 0);
+  const scorePct = (score * 100).toFixed(2);
+  const thr = Number(res.threshold || 0.5);
+  const isSusp = res.prediction === 'SUSPICIOUS' || score >= thr;
+  const riskTier = String(res.risk_level || (score >= 0.8 ? 'CRITICAL' : score >= 0.6 ? 'HIGH' : score >= 0.3 ? 'MEDIUM' : 'LOW')).toUpperCase();
+  const tierClass = riskTier === 'CRITICAL' || riskTier === 'HIGH' ? 'red' : riskTier === 'MEDIUM' ? 'amber' : 'green';
+
+  if (labelEl) {
+    labelEl.textContent = isSusp ? 'SUSPICIOUS' : 'NORMAL';
+    labelEl.className = `result-label ${isSusp ? 'suspicious' : 'normal'}`;
+  }
+  if (numEl) numEl.textContent = `${scorePct.replace('.', ',')}%`;
+  if (tierEl) {
+    tierEl.textContent = riskTier;
+    tierEl.className = `tag ${tierClass}`;
+  }
+  if (meterEl) {
+    meterEl.style.width = `${Math.min(100, Math.max(0, score * 100))}%`;
+    meterEl.style.background = isSusp ? 'var(--red)' : 'var(--green)';
+  }
+  if (msgEl) {
+    msgEl.textContent = prefix === 'aml'
+      ? (isSusp ? 'Melewati threshold AML V3. Disarankan tinjauan kepatuhan AML.' : 'Di bawah ambang batas deteksi AML V3.')
+      : (isSusp ? 'Melewati threshold Fraud V3. Disarankan verifikasi aktivitas fraud.' : 'Di bawah ambang batas deteksi Fraud V3.');
+  }
+  if (thrEl) thrEl.textContent = fmtPct(thr);
+}
+
 function setupInference() {
   const jsonArea = $('#transactionJson');
-  const loadExampleBtn = $('#loadExample');
+  const loadNormalBtn = $('#loadExample');
+  const loadAmlBtn = $('#loadExampleAml');
+  const loadFraudBtn = $('#loadExampleFraud');
   const predictBtn = $('#predictButton');
+  const targetSelect = $('#inferenceTarget');
+  const useValThrCheck = $('#useValidationThreshold');
+  const customThrInput = $('#threshold');
 
-  if (jsonArea && loadExampleBtn) {
+  if (jsonArea) {
     jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-    loadExampleBtn.addEventListener('click', () => {
-      jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-      toast('Contoh 46 fitur transaksi dimuat!', 'info');
-    });
+  }
+  loadNormalBtn?.addEventListener('click', () => {
+    if (jsonArea) jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
+    toast('Contoh transaksi Normal (46 fitur) dimuat.', 'info');
+  });
+  loadAmlBtn?.addEventListener('click', () => {
+    if (jsonArea) jsonArea.value = JSON.stringify(exampleAmlHighRisk, null, 2);
+    toast('Contoh skenario High-Risk AML dimuat.', 'info');
+  });
+  loadFraudBtn?.addEventListener('click', () => {
+    if (jsonArea) jsonArea.value = JSON.stringify(exampleFraudBurst, null, 2);
+    toast('Contoh skenario Fraud Burst (Rooted Device) dimuat.', 'info');
+  });
+
+  if (useValThrCheck && customThrInput) {
+    const syncThrState = () => {
+      customThrInput.disabled = useValThrCheck.checked;
+    };
+    useValThrCheck.addEventListener('change', syncThrState);
+    syncThrState();
   }
 
   if (predictBtn && jsonArea) {
@@ -824,46 +1170,49 @@ function setupInference() {
         return;
       }
 
-      const threshold = Number($('#threshold')?.value || 50) / 100;
+      const mode = targetSelect ? targetSelect.value : 'dual';
+      const useValThr = useValThrCheck ? useValThrCheck.checked : true;
+      const customThreshold = useValThr ? null : (Number(customThrInput?.value || 50) / 100);
       const errBox = $('#predictionError');
-      const label = $('#predictionLabel');
-      const riskNum = $('#riskNumber');
-      const riskMeter = $('#riskMeter');
-      const msg = $('#predictionMessage');
       const provEl = $('#providedCount');
       const missEl = $('#missingCount');
-      const thrEl = $('#thresholdUsed');
+      const modeEl = $('#inferenceModeUsed');
 
       if (errBox) errBox.style.display = 'none';
 
       try {
         predictBtn.disabled = true;
-        const res = await API.predict(payload, threshold);
+        const runAml = mode === 'dual' || mode === 'aml';
+        const runFraud = mode === 'dual' || mode === 'fraud';
 
-        const score = Number(res.risk_score || res.predicted_risk || 0);
-        const scorePct = (score * 100).toFixed(1);
-        const isSusp = res.prediction === 'SUSPICIOUS' || res.potential_fraud_class === 'POTENTIAL_FRAUD' || score >= threshold;
+        const [amlRes, fraudRes] = await Promise.all([
+          runAml ? API.predict(payload, customThreshold) : Promise.resolve(null),
+          runFraud ? API.predictFraud(payload, customThreshold) : Promise.resolve(null),
+        ]);
 
-        if (label) {
-          label.textContent = isSusp ? 'FLAGGED: SUSPICIOUS' : 'NORMAL / LOW RISK';
-          label.className = `result-label ${isSusp ? 'suspicious' : 'normal'}`;
+        if (amlRes) {
+          updateSingleResultCard('aml', amlRes);
+        } else {
+          updateSingleResultCard('aml', null, 'Tidak dipilih pada mode Fraud Only.');
         }
-        if (riskNum) riskNum.textContent = `${scorePct}%`;
-        if (riskMeter) {
-          riskMeter.style.width = `${scorePct}%`;
-          riskMeter.style.background = isSusp ? 'var(--red)' : 'var(--green)';
-        }
-        if (msg) msg.textContent = isSusp ? 'Transaksi berisiko tinggi. Memenuhi ambang batas deteksi fraud.' : 'Transaksi dalam batas normal aktivitas.';
-        if (provEl) provEl.textContent = res.features_provided || 46;
-        if (missEl) missEl.textContent = res.features_missing || 0;
-        if (thrEl) thrEl.textContent = `${(threshold * 100).toFixed(0)}%`;
 
-        toast('Prediksi model selesai dijalankan!', 'ok');
+        if (fraudRes) {
+          updateSingleResultCard('fraud', fraudRes);
+        } else {
+          updateSingleResultCard('fraud', null, 'Tidak dipilih pada mode AML Only.');
+        }
+
+        const refRes = amlRes || fraudRes;
+        if (provEl) provEl.textContent = refRes?.features_provided ?? '—';
+        if (missEl) missEl.textContent = refRes?.features_missing ?? '—';
+        if (modeEl) modeEl.textContent = mode === 'dual' ? 'Dual V3' : mode === 'aml' ? 'AML V3' : 'Fraud V3';
+
+        toast('Inferensi model V3 selesai dijalankan!', 'ok');
       } catch (err) {
-        const errMsg = err.error || 'Gagal menjalankan prediksi.';
+        const errMsg = err.error || 'Gagal menjalankan prediksi V3.';
         if (errBox) {
           errBox.style.display = 'block';
-          errBox.textContent = `❌ ${errMsg}`;
+          errBox.textContent = `❌ ${errMsg}${Array.isArray(err.unknown_features) ? ` (${err.unknown_features.join(', ')})` : ''}`;
         }
         toast(errMsg, 'err');
       } finally {
@@ -879,6 +1228,7 @@ function setupInference() {
 document.addEventListener('DOMContentLoaded', () => {
   refreshHealth();
   setupTabs();
+  setupEvalSwitcher();
   loadExistingAmlDatasets();
   setupUnifiedUpload();
   loadUnifiedHistory();
