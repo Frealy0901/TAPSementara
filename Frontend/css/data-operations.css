@@ -799,26 +799,13 @@
 }
 
 /* =========================================================================
-   TAB 2: INTERACTIVE MODEL INFERENCE & V3 EVALUATION VISUALS
+   TAB 2: AI MODEL V3 DIAGNOSTICS & EVALUATION VISUALS
    ========================================================================= */
 
 .model-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.95fr);
+  grid-template-columns: 1fr;
   gap: 18px;
-  align-items: start;
-}
-
-.model-left-col {
-  display: grid;
-  gap: 18px;
-  min-width: 0;
-}
-
-@media (max-width: 1100px) {
-  .model-layout {
-    grid-template-columns: 1fr;
-  }
 }
 
 .model-api {
@@ -1182,7 +1169,14 @@
 /* API ENDPOINTS LIST */
 .calendar-list {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 820px) {
+  .calendar-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .calendar-item {
@@ -1228,182 +1222,5 @@
   display: block;
   font-size: 10px;
   color: var(--text-secondary);
-}
-
-/* RIGHT COLUMN: INTERACTIVE INFERENCE */
-.inference-panel-sticky {
-  position: sticky;
-  top: 80px;
-}
-
-@media (max-width: 1100px) {
-  .inference-panel-sticky {
-    position: static;
-  }
-}
-
-.inference-toolbar {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.preset-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.json-input {
-  width: 100%;
-  min-height: 240px;
-  resize: vertical;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.5;
-  padding: 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  color: var(--text-primary);
-  margin-bottom: 10px;
-}
-
-.threshold-mode-row {
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--r-sm);
-}
-
-.model-threshold {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  align-items: end;
-  margin-bottom: 14px;
-}
-
-.error-box {
-  background: var(--red-bg);
-  border: 1px solid var(--red-border);
-  color: var(--red);
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  font-size: 11px;
-  margin-bottom: 12px;
-}
-
-.result-box {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  padding: 12px;
-}
-
-.dual-inference-results {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-@media (max-width: 600px) {
-  .dual-inference-results {
-    grid-template-columns: 1fr;
-  }
-}
-
-.inf-result-card {
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  padding: 10px 12px;
-}
-
-.inf-result-card.aml { border-left: 3px solid var(--accent); }
-.inf-result-card.fraud { border-left: 3px solid var(--red); }
-
-.inf-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.inf-score-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.result-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 2px;
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-}
-
-.result-label.suspicious {
-  background: var(--red-bg);
-  color: var(--red);
-  border: 1px solid var(--red-border);
-}
-
-.result-label.normal {
-  background: var(--green-bg);
-  color: var(--green);
-  border: 1px solid var(--green-border);
-}
-
-.result-number {
-  font-family: var(--font-serif);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--text-primary);
-}
-
-.inf-thr-foot {
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border-hairline);
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.summary-item {
-  background: var(--bg-dark);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--r-sm);
-  padding: 8px 10px;
-}
-
-.summary-item span {
-  display: block;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.summary-item strong {
-  display: block;
-  font-size: 13px;
-  font-family: var(--font-mono);
-  color: var(--text-primary);
-  margin-top: 2px;
 }
 

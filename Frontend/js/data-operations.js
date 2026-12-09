@@ -4,61 +4,6 @@
  */
 'use strict';
 
-// 46 Feature schema samples for Tab 2 diagnostic inference (grounded in V3 test set schema)
-const exampleTransaction = {
-  "hour": 13, "day_of_week": 1, "log_amount_idr": 14.2707, "fx_rate_reference": 1.0,
-  "account_age_days": 644.5419, "customer_tenure_days": 1299.5419, "customer_kyc_completeness_score": 92.59,
-  "device_age_days": 628.9131, "merchant_age_days": 1533.5419, "merchant_outlet_count": 1,
-  "prior_tx_count_1h": 0.0, "prior_tx_count_24h": 0.0, "prior_amount_idr_1h": 0.0,
-  "prior_amount_idr_24h": 0.0, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 0.0,
-  "minutes_since_previous_tx": 3546.4, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
-  "merchant_opened_before_tx": 1.0, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
-  "transaction_type": "CASH_WITHDRAWAL", "counterparty_country": "ID", "source_system_code": "MERCHANT_PLATFORM",
-  "account_type": "wallet", "account_currency": "IDR", "account_owner_type": "individu",
-  "customer_occupation": "Civil Servant", "customer_income_band": "<5M", "customer_nationality": "ID",
-  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "MOBILE_PHONE",
-  "device_os_family": "IOS", "device_app_version": "5.1.0", "device_is_emulator_flag": false,
-  "device_is_rooted_flag": false, "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "4121",
-  "merchant_mcc_description": "Taxicabs and Limousines", "merchant_volume_band": "<100K",
-  "merchant_ticket_band": "<250K", "merchant_operating_hours": "07:00-21:00", "merchant_mcc_flag": "VALID"
-};
-
-const exampleAmlHighRisk = {
-  "hour": 13, "day_of_week": 1, "log_amount_idr": 14.0902, "fx_rate_reference": 1.0,
-  "account_age_days": 946.5679, "customer_tenure_days": 1147.5679, "customer_kyc_completeness_score": 91.41,
-  "device_age_days": 612.5278, "merchant_age_days": 561.5679, "merchant_outlet_count": 1,
-  "prior_tx_count_1h": 1.0, "prior_tx_count_24h": 1.0, "prior_amount_idr_1h": 4659971.94,
-  "prior_amount_idr_24h": 4659971.94, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 4659971.94,
-  "minutes_since_previous_tx": 6.0, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
-  "merchant_opened_before_tx": 1.0, "direction": "OUT", "currency_original": "IDR", "channel": "MOBILE_APP",
-  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "PAYMENT_GATEWAY",
-  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "badan usaha",
-  "customer_occupation": "Teacher", "customer_income_band": "10-25M", "customer_nationality": "ID",
-  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "DESKTOP_WEB",
-  "device_os_family": "WINDOWS", "device_app_version": "WEB-2026.03", "device_is_emulator_flag": false,
-  "device_is_rooted_flag": false, "device_specificity_flag": "SHARED_KNOWN", "merchant_mcc": "4789",
-  "merchant_mcc_description": "Transportation Services", "merchant_volume_band": "100K-500K",
-  "merchant_ticket_band": "<500K", "merchant_operating_hours": "10:00-22:00", "merchant_mcc_flag": "VALID"
-};
-
-const exampleFraudBurst = {
-  "hour": 13, "day_of_week": 1, "log_amount_idr": 15.7677, "fx_rate_reference": 1.0,
-  "account_age_days": 909.553, "customer_tenure_days": 1039.553, "customer_kyc_completeness_score": 98.53,
-  "device_age_days": 351.9593, "merchant_age_days": 762.553, "merchant_outlet_count": 1,
-  "prior_tx_count_1h": 2.0, "prior_tx_count_24h": 2.0, "prior_amount_idr_1h": 7186107.1842,
-  "prior_amount_idr_24h": 7186107.1842, "prior_in_amount_idr_24h": 0.0, "prior_out_amount_idr_24h": 7186107.1842,
-  "minutes_since_previous_tx": 5.0, "customer_record_available_at_tx": 1.0, "device_seen_before_tx": 1.0,
-  "merchant_opened_before_tx": 1.0, "direction": "IN", "currency_original": "IDR", "channel": "WEB_PORTAL",
-  "transaction_type": "TRANSFER", "counterparty_country": "ID", "source_system_code": "WALLET_CORE",
-  "account_type": "virtual account", "account_currency": "IDR", "account_owner_type": "individu",
-  "customer_occupation": "Trader", "customer_income_band": "<5M", "customer_nationality": "ID",
-  "customer_kyc_status": "VERIFIED", "customer_status": "ACTIVE", "device_type": "MOBILE_PHONE",
-  "device_os_family": "ANDROID", "device_app_version": "5.0.0", "device_is_emulator_flag": false,
-  "device_is_rooted_flag": true, "device_specificity_flag": "HIGH_SPECIFICITY", "merchant_mcc": "7011",
-  "merchant_mcc_description": "Hotels and Motels", "merchant_volume_band": "500K-2M",
-  "merchant_ticket_band": "1M-5M", "merchant_operating_hours": "09:00-18:00", "merchant_mcc_flag": "VALID"
-};
-
 // Global state for Unified Data Upload & V3 Metrics
 let stagedFiles = [];
 let detectionResult = null;
@@ -166,10 +111,6 @@ async function refreshHealth() {
       $('#valPeriodText') && ($('#valPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.validation_period_start, cachedFraudMetrics.validation_period_end));
       $('#testPeriodText') && ($('#testPeriodText').textContent = formatShortPeriod(cachedFraudMetrics.test_period_start, cachedFraudMetrics.test_period_end));
     }
-
-    $('#valThrHint') && ($('#valThrHint').textContent = `AML ${fmtPct(amlThr)} · Fraud ${fmtPct(fraudThr)}`);
-    $('#amlThresholdUsed') && ($('#amlThresholdUsed').textContent = fmtPct(amlThr));
-    $('#fraudThresholdUsed') && ($('#fraudThresholdUsed').textContent = fmtPct(fraudThr));
 
     renderV3EvaluationCharts(activeEvalFilter);
   } catch (err) {
@@ -1076,154 +1017,7 @@ async function loadUnifiedHistory() {
 }
 
 // =========================================================================
-// 10. SINGLE-TRANSACTION DIAGNOSTIC INFERENCE (DUAL V3: AML & FRAUD)
-// =========================================================================
-function updateSingleResultCard(prefix, res, disabledText = null) {
-  const card = $(`#${prefix}InfCard`);
-  const labelEl = $(`#${prefix}PredictionLabel`);
-  const numEl = $(`#${prefix}RiskNumber`);
-  const tierEl = $(`#${prefix}RiskTier`);
-  const meterEl = $(`#${prefix}RiskMeter`);
-  const msgEl = $(`#${prefix}PredictionMessage`);
-  const thrEl = $(`#${prefix}ThresholdUsed`);
-
-  if (disabledText) {
-    if (card) card.style.opacity = '0.45';
-    if (labelEl) { labelEl.textContent = 'SKIPPED'; labelEl.className = 'result-label'; }
-    if (numEl) numEl.textContent = '—';
-    if (tierEl) { tierEl.textContent = 'Nonaktif'; tierEl.className = 'tag gray'; }
-    if (meterEl) { meterEl.style.width = '0%'; }
-    if (msgEl) msgEl.textContent = disabledText;
-    return;
-  }
-
-  if (card) card.style.opacity = '1';
-  const score = Number(res.risk_score || 0);
-  const scorePct = (score * 100).toFixed(2);
-  const thr = Number(res.threshold || 0.5);
-  const isSusp = res.prediction === 'SUSPICIOUS' || score >= thr;
-  const riskTier = String(res.risk_level || (score >= 0.8 ? 'CRITICAL' : score >= 0.6 ? 'HIGH' : score >= 0.3 ? 'MEDIUM' : 'LOW')).toUpperCase();
-  const tierClass = riskTier === 'CRITICAL' || riskTier === 'HIGH' ? 'red' : riskTier === 'MEDIUM' ? 'amber' : 'green';
-
-  if (labelEl) {
-    labelEl.textContent = isSusp ? 'SUSPICIOUS' : 'NORMAL';
-    labelEl.className = `result-label ${isSusp ? 'suspicious' : 'normal'}`;
-  }
-  if (numEl) numEl.textContent = `${scorePct.replace('.', ',')}%`;
-  if (tierEl) {
-    tierEl.textContent = riskTier;
-    tierEl.className = `tag ${tierClass}`;
-  }
-  if (meterEl) {
-    meterEl.style.width = `${Math.min(100, Math.max(0, score * 100))}%`;
-    meterEl.style.background = isSusp ? 'var(--red)' : 'var(--green)';
-  }
-  if (msgEl) {
-    msgEl.textContent = prefix === 'aml'
-      ? (isSusp ? 'Melewati threshold AML V3. Disarankan tinjauan kepatuhan AML.' : 'Di bawah ambang batas deteksi AML V3.')
-      : (isSusp ? 'Melewati threshold Fraud V3. Disarankan verifikasi aktivitas fraud.' : 'Di bawah ambang batas deteksi Fraud V3.');
-  }
-  if (thrEl) thrEl.textContent = fmtPct(thr);
-}
-
-function setupInference() {
-  const jsonArea = $('#transactionJson');
-  const loadNormalBtn = $('#loadExample');
-  const loadAmlBtn = $('#loadExampleAml');
-  const loadFraudBtn = $('#loadExampleFraud');
-  const predictBtn = $('#predictButton');
-  const targetSelect = $('#inferenceTarget');
-  const useValThrCheck = $('#useValidationThreshold');
-  const customThrInput = $('#threshold');
-
-  if (jsonArea) {
-    jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-  }
-  loadNormalBtn?.addEventListener('click', () => {
-    if (jsonArea) jsonArea.value = JSON.stringify(exampleTransaction, null, 2);
-    toast('Contoh transaksi Normal (46 fitur) dimuat.', 'info');
-  });
-  loadAmlBtn?.addEventListener('click', () => {
-    if (jsonArea) jsonArea.value = JSON.stringify(exampleAmlHighRisk, null, 2);
-    toast('Contoh skenario High-Risk AML dimuat.', 'info');
-  });
-  loadFraudBtn?.addEventListener('click', () => {
-    if (jsonArea) jsonArea.value = JSON.stringify(exampleFraudBurst, null, 2);
-    toast('Contoh skenario Fraud Burst (Rooted Device) dimuat.', 'info');
-  });
-
-  if (useValThrCheck && customThrInput) {
-    const syncThrState = () => {
-      customThrInput.disabled = useValThrCheck.checked;
-    };
-    useValThrCheck.addEventListener('change', syncThrState);
-    syncThrState();
-  }
-
-  if (predictBtn && jsonArea) {
-    predictBtn.addEventListener('click', async () => {
-      let payload;
-      try {
-        payload = JSON.parse(jsonArea.value);
-      } catch (e) {
-        toast('JSON tidak valid. Periksa tanda koma dan kurung kurawal.', 'err');
-        return;
-      }
-
-      const mode = targetSelect ? targetSelect.value : 'dual';
-      const useValThr = useValThrCheck ? useValThrCheck.checked : true;
-      const customThreshold = useValThr ? null : (Number(customThrInput?.value || 50) / 100);
-      const errBox = $('#predictionError');
-      const provEl = $('#providedCount');
-      const missEl = $('#missingCount');
-      const modeEl = $('#inferenceModeUsed');
-
-      if (errBox) errBox.style.display = 'none';
-
-      try {
-        predictBtn.disabled = true;
-        const runAml = mode === 'dual' || mode === 'aml';
-        const runFraud = mode === 'dual' || mode === 'fraud';
-
-        const [amlRes, fraudRes] = await Promise.all([
-          runAml ? API.predict(payload, customThreshold) : Promise.resolve(null),
-          runFraud ? API.predictFraud(payload, customThreshold) : Promise.resolve(null),
-        ]);
-
-        if (amlRes) {
-          updateSingleResultCard('aml', amlRes);
-        } else {
-          updateSingleResultCard('aml', null, 'Tidak dipilih pada mode Fraud Only.');
-        }
-
-        if (fraudRes) {
-          updateSingleResultCard('fraud', fraudRes);
-        } else {
-          updateSingleResultCard('fraud', null, 'Tidak dipilih pada mode AML Only.');
-        }
-
-        const refRes = amlRes || fraudRes;
-        if (provEl) provEl.textContent = refRes?.features_provided ?? '—';
-        if (missEl) missEl.textContent = refRes?.features_missing ?? '—';
-        if (modeEl) modeEl.textContent = mode === 'dual' ? 'Dual V3' : mode === 'aml' ? 'AML V3' : 'Fraud V3';
-
-        toast('Inferensi model V3 selesai dijalankan!', 'ok');
-      } catch (err) {
-        const errMsg = err.error || 'Gagal menjalankan prediksi V3.';
-        if (errBox) {
-          errBox.style.display = 'block';
-          errBox.textContent = `❌ ${errMsg}${Array.isArray(err.unknown_features) ? ` (${err.unknown_features.join(', ')})` : ''}`;
-        }
-        toast(errMsg, 'err');
-      } finally {
-        predictBtn.disabled = false;
-      }
-    });
-  }
-}
-
-// =========================================================================
-// 11. INIT ON DOM READY
+// 10. INIT ON DOM READY
 // =========================================================================
 document.addEventListener('DOMContentLoaded', () => {
   refreshHealth();
@@ -1232,7 +1026,6 @@ document.addEventListener('DOMContentLoaded', () => {
   loadExistingAmlDatasets();
   setupUnifiedUpload();
   loadUnifiedHistory();
-  setupInference();
   $('#refreshHealthTop')?.addEventListener('click', refreshHealth);
 });
 
