@@ -1516,11 +1516,11 @@ def get_fraud_batches():
 
 
 @dataset_bp.post("/api/datasets/<upload_id>/close")
+@require_roles("admin", "supervisor")
 def close_dataset_endpoint(upload_id):
     """Marks an upload batch as CLOSED so it no longer appears as active."""
     try:
         from backend.config.settings import MYSQL_AVAILABLE
-        from backend.services.auth_service import get_current_user
         from backend.utils.db import get_db_cursor
 
         if not MYSQL_AVAILABLE:

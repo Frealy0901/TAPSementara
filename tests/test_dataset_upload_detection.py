@@ -462,6 +462,69 @@ class DatasetUploadDetectionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("harus dijalankan", payload["error"])
 
+    def test_close_dataset_only_allows_admin_and_supervisor(self):
+        queries = []
+
+        @contextmanager
+        def cursor(commit=False):
+            _ = commit
+
+            class FakeCursor:
+                _row = None
+
+                def execute(self, query, params=None):
+                    queries.append((query, params))
+                    if "FROM upload_batches" in query:
+                        self._row = {
+                            "batch_id": "FCIP-BATCH-1",
+                            "dataset_name": "Demo Batch",
+                            "upload_type": "DUAL",
+                        }
+                    else:
+                        self._row = None
+
+                def fetchone(self):
+                    return self._row
+
+            yield FakeCursor()
+
+        unauth = self.client.post("/api/datasets/FCIP-BATCH-1/close")
+        self.assertEqual(unauth.status_code, 401)
+
+        with patch("backend.config.settings.MYSQL_AVAILABLE", True), \
+                patch("backend.utils.db.get_db_cursor", side_effect=cursor):
+            for blocked_role in ("analyst", "investigator", "auditor"):
+                token = create_access_token({
+                    "user_id": f"USR-{blocked_role.upper()}",
+                    "email": f"{blocked_role}@fcip.id",
+                    "role": blocked_role,
+                    "name": blocked_role.title(),
+                })
+                resp = self.client.post(
+                    "/api/datasets/FCIP-BATCH-1/close",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(resp.status_code, 403, f"Expected 403 for {blocked_role}")
+
+            self.assertFalse(any("UPDATE upload_batches" in q for q, _ in queries))
+
+            for allowed_role in ("admin", "supervisor"):
+                token = create_access_token({
+                    "user_id": f"USR-{allowed_role.upper()}",
+                    "email": f"{allowed_role}@fcip.id",
+                    "role": allowed_role,
+                    "name": allowed_role.title(),
+                })
+                resp = self.client.post(
+                    "/api/datasets/FCIP-BATCH-1/close",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(resp.status_code, 200, f"Expected 200 for {allowed_role}")
+                self.assertEqual(resp.get_json()["status"], "CLOSED")
+
+        self.assertEqual(sum(1 for q, _ in queries if "UPDATE upload_batches" in q), 2)
+        self.assertEqual(sum(1 for q, _ in queries if "INSERT INTO audit_logs" in q), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
