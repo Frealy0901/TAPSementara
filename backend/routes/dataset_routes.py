@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import re
 import uuid
@@ -39,6 +40,8 @@ from backend.services.auth_service import require_roles
 
 dataset_bp = Blueprint("dataset_bp", __name__)
 DEMO_READ_ROLES = ("admin", "analyst", "supervisor", "investigator", "auditor")
+OPS_WRITE_ROLES = ("admin", "analyst", "supervisor", "data_engineer")
+OPS_READ_ROLES = (*OPS_WRITE_ROLES, "investigator", "auditor")
 
 
 def _partition_transaction_quality(
@@ -161,6 +164,7 @@ def _read_upload_frames(uploads, type_overrides=None):
 
 
 @dataset_bp.get("/api/datasets")
+@require_roles(*OPS_READ_ROLES)
 def list_datasets():
     """Lists staged uploads in the registry."""
     return jsonify({"ok": True, "datasets": read_registry()})
@@ -169,6 +173,7 @@ def list_datasets():
 @dataset_bp.get("/api/datasets/recent")
 @dataset_bp.get("/api/data-operations/recent-datasets")
 @dataset_bp.get("/api/datasets/active")
+@require_roles(*OPS_READ_ROLES)
 def recent_datasets():
     """Returns recent fraud and AML datasets from staging registry and MariaDB upload_batches."""
     category = (request.args.get("category") or "").strip().lower()
@@ -277,6 +282,7 @@ def recent_datasets():
 
 
 @dataset_bp.get("/api/datasets/history")
+@require_roles(*OPS_READ_ROLES)
 def dataset_history():
     """Returns uploaded dataset registry entries in the shape used by the history table."""
     batches = []
@@ -336,7 +342,7 @@ def download_quarantine(dataset_id):
         return jsonify({"ok": False, "error": "Dataset ini tidak memiliki file karantina."}), 404
 
     quarantine_path = STAGING_DIR / filename
-    if quarantine_path.is_file():
+    if not os.getenv("VERCEL") and quarantine_path.is_file():
         return send_file(
             quarantine_path,
             mimetype="text/csv",
@@ -560,6 +566,7 @@ def screen_demo_party():
 
 
 @dataset_bp.post("/api/datasets/detect")
+@require_roles(*OPS_WRITE_ROLES)
 def detect_datasets():
     """Detects transaction and reference datasets before dual AML/Fraud scoring."""
     frames, files, error, status = _read_upload_frames(request.files.getlist("files"))
@@ -605,6 +612,7 @@ def detect_datasets():
 
 
 @dataset_bp.post("/api/datasets/process")
+@require_roles(*OPS_WRITE_ROLES)
 def process_dataset_endpoint():
     """Triggers backend processor for a staged dataset."""
     payload = request.get_json(silent=True) or {}
@@ -631,6 +639,7 @@ def process_dataset_endpoint():
 
 
 @dataset_bp.post("/api/datasets/upload")
+@require_roles(*OPS_WRITE_ROLES)
 def upload_dataset():
     """Uploads CSV or Excel transaction files, validates them, and scores with ML."""
     current_usr = get_current_user()
@@ -1009,6 +1018,7 @@ def _persist_quarantine_rows(
 
 
 @dataset_bp.post("/api/datasets/unified-upload")
+@require_roles(*OPS_WRITE_ROLES)
 def unified_upload():
     """Scores uploaded transactions through both AML and Fraud pipelines."""
     current_usr = get_current_user()
@@ -1086,14 +1096,17 @@ def unified_upload():
     for item in files:
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(item["filename"]).name)[:100]
         stored_name = f"{batch_id}_{safe_name}"
-        STAGING_DIR.mkdir(parents=True, exist_ok=True)
-        (STAGING_DIR / stored_name).write_bytes(item["raw"])
+        if not os.getenv("VERCEL"):
+            STAGING_DIR.mkdir(parents=True, exist_ok=True)
+            (STAGING_DIR / stored_name).write_bytes(item["raw"])
         safe_names.append(stored_name)
 
     quarantine_name = None
     if not quarantined_frame.empty:
         quarantine_name = f"{batch_id}_quarantine.csv"
-        quarantined_frame.to_csv(STAGING_DIR / quarantine_name, index=False)
+        if not os.getenv("VERCEL"):
+            STAGING_DIR.mkdir(parents=True, exist_ok=True)
+            quarantined_frame.to_csv(STAGING_DIR / quarantine_name, index=False)
 
     def save_registry(processing_status, aml_status, fraud_status, aml_stats=None, fraud_stats=None, dtype="DUAL", row_count=0):
         entry = {
@@ -1224,12 +1237,18 @@ def unified_upload():
         }), 201
 
     tx_rows = int(len(transaction))
+    ref_frames = {
+        key: frames[key]
+        for key in ("account", "customer", "device", "merchant")
+        if key in frames
+    }
     try:
         scored, aml_stats = score_and_integrate_dataset(
             transaction,
             dataset_id=batch_id,
             dataset_name=dataset_name,
             persist=False,
+            ref_frames=ref_frames,
         )
     except Exception as exc:
         save_registry("FAILED", "FAILED", "NOT_RUN", row_count=tx_rows)
@@ -1341,6 +1360,7 @@ def unified_upload():
 
 
 @dataset_bp.route("/api/dummy/generate", methods=["GET", "POST"])
+@require_roles(*OPS_WRITE_ROLES)
 def api_generate_dummy():
     """Generates synthetic test transactions."""
     try:
@@ -1351,6 +1371,7 @@ def api_generate_dummy():
 
 
 @dataset_bp.post("/api/fraud/upload")
+@require_roles(*OPS_WRITE_ROLES)
 def upload_fraud():
     """Processes relational Fraud multi-dataset uploads with the fraud classifier."""
     try:
@@ -1461,6 +1482,7 @@ def upload_fraud():
 
 
 @dataset_bp.post("/api/fraud/process")
+@require_roles(*OPS_WRITE_ROLES)
 def process_fraud_batch():
     """Executes fraud model scoring against an existing AML batch."""
     try:
@@ -1491,6 +1513,7 @@ def process_fraud_batch():
 
 
 @dataset_bp.get("/api/fraud/batches")
+@require_roles(*OPS_READ_ROLES)
 def get_fraud_batches():
     """Returns list of processed fraud dataset batches from upload_batches table."""
     try:

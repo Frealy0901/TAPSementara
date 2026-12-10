@@ -27,6 +27,12 @@ from backend.services.auth_service import create_access_token
 class DatasetUploadDetectionTests(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
+        token = create_access_token({
+            "user_id": "analyst-1",
+            "email": "analyst@example.test",
+            "role": "analyst",
+        })
+        self.auth_headers = {"Authorization": f"Bearer {token}"}
 
     def test_detects_fcip_sample_as_valid_aml_transactions(self):
         sample_path = PROJECT_ROOT / "database" / "dataset" / "sample" / "FCIP_TEST_UPLOAD_5.csv"
@@ -35,6 +41,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                 "/api/datasets/detect",
                 data={"files": (BytesIO(sample.read()), sample_path.name)},
                 content_type="multipart/form-data",
+                headers=self.auth_headers,
             )
 
         payload = response.get_json()
@@ -49,6 +56,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
             "/api/datasets/detect",
             data={"files": (BytesIO(b"transaction_id,account_id\nTX-1,ACC-1\n"), "invalid.csv")},
             content_type="multipart/form-data",
+            headers=self.auth_headers,
         )
 
         payload = response.get_json()
@@ -70,6 +78,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                 )
             },
             content_type="multipart/form-data",
+            headers=self.auth_headers,
         )
 
         payload = response.get_json()
@@ -95,6 +104,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                         "dataset_name": "FCIP TEST",
                     },
                     content_type="multipart/form-data",
+                    headers=self.auth_headers,
                 )
 
         payload = response.get_json()
@@ -229,6 +239,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                         )
                     },
                     content_type="multipart/form-data",
+                    headers=self.auth_headers,
                 )
                 payload = response.get_json()
                 quarantine_exists = (
@@ -296,7 +307,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
             "source": "Upload User",
         }]
         with patch("backend.routes.dataset_routes.read_registry", return_value=registry):
-            response = self.client.get("/api/datasets/history")
+            response = self.client.get("/api/datasets/history", headers=self.auth_headers)
 
         payload = response.get_json()
         self.assertEqual(response.status_code, 200)
@@ -317,7 +328,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
             "fraud_status": "COMPLETED",
         }]
         with patch("backend.routes.dataset_routes.read_registry", return_value=registry):
-            response = self.client.get("/api/datasets/history")
+            response = self.client.get("/api/datasets/history", headers=self.auth_headers)
 
         payload = response.get_json()
         self.assertEqual(response.status_code, 200)
@@ -361,6 +372,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                         "dataset_name": "FCIP TEST",
                     },
                     content_type="multipart/form-data",
+                    headers=self.auth_headers,
                 )
 
         payload = response.get_json()
@@ -412,6 +424,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                         "dataset_name": "Mixed Validity Demo",
                     },
                     content_type="multipart/form-data",
+                    headers=self.auth_headers,
                 )
 
         payload = response.get_json()
@@ -442,6 +455,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
                     "/api/datasets/unified-upload",
                     data={"files": (BytesIO(uploaded_csv), "all-invalid.csv")},
                     content_type="multipart/form-data",
+                    headers=self.auth_headers,
                 )
 
         payload = response.get_json()
@@ -456,6 +470,7 @@ class DatasetUploadDetectionTests(unittest.TestCase):
             "/api/datasets/unified-upload",
             data={"auto_process": "false"},
             content_type="multipart/form-data",
+            headers=self.auth_headers,
         )
 
         payload = response.get_json()

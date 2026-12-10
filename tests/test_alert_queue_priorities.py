@@ -11,12 +11,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import app
+from backend.services.auth_service import create_access_token
 
 
 class TestAlertQueuePriorities:
     def setup_method(self):
         self.client = app.test_client()
         self.queries = []
+        token = create_access_token({"user_id": "analyst-1", "email": "analyst@fcip.id", "role": "analyst"})
+        self.auth_headers = {"Authorization": f"Bearer {token}"}
 
     def _db_cursor(self, commit=False):
         queries = self.queries
@@ -67,7 +70,7 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts?priority=ALL")
+            response = self.client.get("/api/alerts/critical-accounts?priority=ALL", headers=self.auth_headers)
 
         assert response.status_code == 200
         account = response.get_json()["accounts"][0]
@@ -84,7 +87,7 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts?priority=MEDIUM")
+            response = self.client.get("/api/alerts/critical-accounts?priority=MEDIUM", headers=self.auth_headers)
 
         assert response.status_code == 200
         assert any(
@@ -96,7 +99,7 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts")
+            response = self.client.get("/api/alerts/critical-accounts", headers=self.auth_headers)
 
         assert response.status_code == 200
         assert any(
@@ -151,7 +154,8 @@ class TestAlertQueuePriorities:
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
             response = self.client.get(
-                "/api/alerts/critical-accounts?priority=ALL&analyst=Andi%20Saputra&limit=1"
+                "/api/alerts/critical-accounts?priority=ALL&analyst=Andi%20Saputra&limit=1",
+                headers=self.auth_headers,
             )
 
         assert response.status_code == 200
@@ -167,7 +171,7 @@ class TestAlertQueuePriorities:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=self._db_cursor
         ):
-            response = self.client.get("/api/alerts/critical-accounts?priority=ALL&type=FRAUD")
+            response = self.client.get("/api/alerts/critical-accounts?priority=ALL&type=FRAUD", headers=self.auth_headers)
 
         assert response.status_code == 200
         group_query = next(

@@ -13,11 +13,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.app import app
+from backend.services.auth_service import create_access_token
 
 
 class TestDashboardActions:
     def setup_method(self):
         self.client = app.test_client()
+        sup_token = create_access_token({"user_id": "sup-1", "email": "sup@fcip.id", "role": "supervisor"})
+        self.sup_headers = {"Authorization": f"Bearer {sup_token}"}
 
     def _db_cursor(self, row, queries):
         @contextmanager
@@ -114,7 +117,7 @@ class TestDashboardActions:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/cases")
+            response = self.client.get("/api/cases", headers=self.sup_headers)
 
         assert response.status_code == 200
         payload = response.get_json()["cases"][0]
@@ -283,7 +286,7 @@ class TestDashboardActions:
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), patch(
             "backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor
         ):
-            response = self.client.get("/api/accounts/ACC-MISSING/detail")
+            response = self.client.get("/api/accounts/ACC-MISSING/detail", headers=self.sup_headers)
 
         assert response.status_code == 200
         payload = response.get_json()
@@ -324,13 +327,15 @@ class TestDashboardActions:
 
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
                 patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
-                patch("backend.routes.dashboard_routes.get_current_user", return_value=admin_user):
-            admin_resp = self.client.get("/api/workspace/badges")
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=admin_user), \
+                patch("backend.services.auth_service.get_current_user", return_value=admin_user):
+            admin_resp = self.client.get("/api/workspace/badges", headers={"Authorization": "Bearer test-token"})
 
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
                 patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
-                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user):
-            analyst_resp = self.client.get("/api/workspace/badges")
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user), \
+                patch("backend.services.auth_service.get_current_user", return_value=analyst_user):
+            analyst_resp = self.client.get("/api/workspace/badges", headers={"Authorization": "Bearer test-token"})
 
         dash_html = self.client.get("/").get_data(as_text=True)
 
@@ -380,8 +385,9 @@ class TestDashboardActions:
         analyst_user = {"name": "Analyst User", "sub": "USR-ANA-001", "role": "analyst"}
         with patch("backend.routes.dashboard_routes.MYSQL_AVAILABLE", True), \
                 patch("backend.routes.dashboard_routes.get_db_cursor", side_effect=cursor), \
-                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user):
-            resp = self.client.get("/api/accounts/ACC-1/detail")
+                patch("backend.routes.dashboard_routes.get_current_user", return_value=analyst_user), \
+                patch("backend.services.auth_service.get_current_user", return_value=analyst_user):
+            resp = self.client.get("/api/accounts/ACC-1/detail", headers={"Authorization": "Bearer test-token"})
 
         assert resp.status_code == 200
         payload = resp.get_json()
