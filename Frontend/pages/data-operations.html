@@ -473,31 +473,6 @@
         </div>
       </section>
 
-      <!-- MODEL MANAGEMENT -->
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>Model Management &amp; Join Provenance</h2>
-            <p>Pilih algoritma, konfigurasi, retraining berbasis feedback kasus, dan bukti join 5 tabel.</p>
-          </div>
-        </div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
-          <label><small>Model</small><select id="modelManageType" class="field-select"><option value="aml">AML</option><option value="fraud">Fraud</option></select></label>
-          <label><small>Algoritma</small><select id="modelManageAlgorithm" class="field-select"><option value="random_forest">Random Forest</option><option value="extra_trees">Extra Trees</option><option value="gradient_boosting">Gradient Boosting</option></select></label>
-          <label><small>Estimator</small><input id="modelManageEstimators" class="field" type="number" min="10" value="150"></label>
-          <label><small>Max Depth</small><input id="modelManageDepth" class="field" type="number" min="1" value="10"></label>
-          <label><small>Artifact Suffix</small><input id="modelManageSuffix" class="field" type="text" value="_v3"></label>
-        </div>
-        <div class="button-row" style="margin-top:12px">
-          <button type="button" class="btn secondary" id="modelSaveConfigBtn">Simpan Konfigurasi</button>
-          <button type="button" class="btn" id="modelRetrainBtn">Retrain dari Case Feedback</button>
-          <button type="button" class="btn secondary" id="joinRefreshBtn">Tampilkan Alur Join</button>
-        </div>
-        <div id="modelManageStatus" class="notice-box" style="margin-top:12px">Konfigurasi belum dimuat.</div>
-        <table><thead><tr><th>Join</th><th>Key</th><th>Matched</th><th>Unmatched</th></tr></thead><tbody id="joinProvenanceBody"><tr><td colspan="4">Belum dimuat</td></tr></tbody></table>
-        <div id="joinProvenanceSummary" class="small"></div>
-      </section>
-
       <!-- TRAIN / VALIDATION / TEST EVALUATION VISUALS -->
       <section class="panel">
         <div class="panel-head">
