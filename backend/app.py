@@ -22,6 +22,7 @@ from backend.routes.dashboard_routes import dashboard_bp
 from backend.routes.dataset_routes import dataset_bp
 from backend.routes.predict_routes import predict_bp
 from backend.routes.rule_routes import rule_bp
+from backend.routes.model_routes import model_bp
 
 app = Flask(
     __name__,
@@ -70,6 +71,7 @@ app.register_blueprint(dashboard_bp)
 app.register_blueprint(dataset_bp)
 app.register_blueprint(predict_bp)
 app.register_blueprint(rule_bp)
+app.register_blueprint(model_bp)
 
 
 def run_server() -> None:

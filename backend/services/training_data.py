@@ -358,3 +358,77 @@ def load_and_enrich_data(
 
     tx.attrs["dataset_source"] = tx_path.name
     return tx
+
+
+def describe_join_provenance(
+    dataset_name: Optional[str] = None,
+    max_rows: Optional[int] = None,
+) -> dict:
+    """Return source-table counts, join coverage, and a small enriched-table sample."""
+    if dataset_name:
+        tx_path = resolve_dataset_path(dataset_name)
+        if tx_path is None:
+            raise FileNotFoundError(f"Dataset transaksi tidak ditemukan: {dataset_name}")
+    else:
+        tx_path = (
+            resolve_dataset_path("FCIP_Transaction_350000_FK_FIXED.csv")
+            or resolve_dataset_path("FCIP_Transaction_SYNTHETIC_100000.csv")
+            or TX_FILE
+        )
+    acc_path = resolve_dataset_path("FCIP_E04_Account_Wallet_FINAL_15000.csv") or ACCOUNT_FILE
+    cust_path = resolve_dataset_path("customer_10000_fcip_synthetic.csv") or CUSTOMER_FILE
+    dev_path = resolve_dataset_path("FCIP_Device_10000_FINAL.csv") or DEVICE_FILE
+    mer_path = resolve_dataset_path("merchant_2000_fcip_synthetic.csv") or MERCHANT_FILE
+
+    tx = pd.read_csv(tx_path, nrows=max_rows, low_memory=False)
+    accounts = pd.read_csv(acc_path, low_memory=False)
+    customers = pd.read_csv(cust_path, low_memory=False)
+    devices = pd.read_csv(dev_path, low_memory=False)
+    merchants = pd.read_csv(mer_path, low_memory=False)
+    enriched = load_and_enrich_data(max_rows=max_rows, dataset_name=tx_path.name)
+
+    def matched(left: pd.DataFrame, left_key: str, right: pd.DataFrame, right_key: str) -> tuple[int, int]:
+        if left_key not in left.columns or right_key not in right.columns:
+            return 0, len(left)
+        left_ids = left[left_key].astype("string").str.strip()
+        right_ids = set(right[right_key].dropna().astype(str).str.strip())
+        matched_rows = left_ids.dropna().isin(right_ids).sum()
+        return int(matched_rows), int(len(left) - matched_rows)
+
+    account_match = matched(tx, "account_id", accounts, "account_id")
+    customer_match = matched(accounts, "customer_id", customers, "customer_id")
+    device_match = matched(tx, "device_id", devices, "device_id")
+    merchant_match = matched(tx, "merchant_id", merchants, "merchant_id")
+
+    sample = enriched.head(3).copy()
+    sample_columns = [
+        "transaction_id", "account_id", "customer_id", "device_id",
+        "merchant_id", "amount_idr", "hour", "day_of_week",
+        "account_type", "customer_status", "device_type",
+    ] + [column for column in HISTORY_FEATURE_COLUMNS if column in enriched.columns]
+    sample = sample[[column for column in sample_columns if column in sample.columns]]
+    sample = sample.where(pd.notna(sample), None)
+
+    return {
+        "dataset_source": tx_path.name,
+        "source_tables": {
+            "transactions": {"rows": len(tx), "key": "transaction_id"},
+            "accounts": {"rows": len(accounts), "key": "account_id"},
+            "customers": {"rows": len(customers), "key": "customer_id"},
+            "devices": {"rows": len(devices), "key": "device_id"},
+            "merchants": {"rows": len(merchants), "key": "merchant_id"},
+        },
+        "join_steps": [
+            {"left": "transactions", "right": "accounts", "key": "account_id", "matched_rows": account_match[0], "unmatched_rows": account_match[1]},
+            {"left": "accounts", "right": "customers", "key": "customer_id", "matched_rows": customer_match[0], "unmatched_rows": customer_match[1]},
+            {"left": "transactions", "right": "devices", "key": "device_id", "matched_rows": device_match[0], "unmatched_rows": device_match[1]},
+            {"left": "transactions", "right": "merchants", "key": "merchant_id", "matched_rows": merchant_match[0], "unmatched_rows": merchant_match[1]},
+        ],
+        "result": {
+            "rows": len(enriched),
+            "columns": len(enriched.columns),
+            "feature_count": len(enriched.attrs.get("feature_columns", []))
+            if enriched.attrs.get("feature_columns") else 46,
+            "sample": sample.to_dict(orient="records"),
+        },
+    }

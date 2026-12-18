@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 import time
 import warnings
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -30,7 +31,7 @@ from backend.aml.random_forest import FEATURES
 from backend.config.paths import AML_MODELS_DIR, PROJECT_ROOT as CONFIG_ROOT
 from backend.services.model_training import (
     chronological_split,
-    make_random_forest_pipeline,
+    make_model_pipeline,
     select_f1_threshold,
 )
 from backend.services.training_data import load_and_enrich_data
@@ -39,15 +40,17 @@ DEFAULT_DATASET_NAME = "FCIP_Transaction_SYNTHETIC_REALISTIC_V3_100000.csv"
 DEFAULT_ARTIFACT_SUFFIX = "_v3"
 
 
-def make_pipeline():
-    """Create the shared regularized Random Forest pipeline."""
-    return make_random_forest_pipeline()
+def make_pipeline(algorithm: str = "random_forest", parameters: dict | None = None):
+    return make_model_pipeline(algorithm, parameters)
 
 
 def train_aml_model(
     max_rows: int | None = 100000,
     dataset_name: str | None = DEFAULT_DATASET_NAME,
     artifact_suffix: str = DEFAULT_ARTIFACT_SUFFIX,
+    algorithm: str = "random_forest",
+    parameters: dict | None = None,
+    training_frame: pd.DataFrame | None = None,
 ):
     """Train the AML Random Forest model and persist artifacts to backend/models/aml/."""
     t_start = time.time()
@@ -57,7 +60,9 @@ def train_aml_model(
     print("MEMULAI PELATIHAN MODEL AML RANDOM FOREST (SUPERVISED REGULARIZED)")
     print("=" * 70)
 
-    df = load_and_enrich_data(max_rows=max_rows, dataset_name=dataset_name)
+    df = training_frame.copy() if training_frame is not None else load_and_enrich_data(
+        max_rows=max_rows, dataset_name=dataset_name
+    )
     print(f"Total baris dimuat: {len(df):,}")
     dataset_source = str(df.attrs.get("dataset_source", "unknown"))
     print(f"Sumber data: {dataset_source}")
@@ -80,7 +85,7 @@ def train_aml_model(
 
     print("\nMelatih Pipeline Random Forest...")
     t_fit = time.time()
-    model = make_pipeline()
+    model = make_pipeline(algorithm, parameters)
     model.fit(X_train, y_train)
     print(f"Pelatihan selesai dalam {time.time() - t_fit:.2f} detik.")
 
@@ -115,7 +120,8 @@ def train_aml_model(
 
     metrics = {
         "model_name": "FCIP_AML_RandomForest",
-        "algorithm": "RandomForestClassifier",
+        "algorithm": algorithm,
+        "classifier": model.named_steps["classifier"].__class__.__name__,
         "parameters": {
             "n_estimators": 150,
             "max_depth": 10,
@@ -149,7 +155,10 @@ def train_aml_model(
         "classification_report": report,
     }
 
-    p_primary = AML_MODELS_DIR / f"fcip_aml_random_forest_pipeline{artifact_suffix}.joblib"
+    if algorithm == "random_forest":
+        p_primary = AML_MODELS_DIR / f"fcip_aml_random_forest_pipeline{artifact_suffix}.joblib"
+    else:
+        p_primary = AML_MODELS_DIR / f"fcip_aml_{algorithm}_pipeline{artifact_suffix}.joblib"
     joblib.dump(model, p_primary)
     print(f"\nModel tersimpan di:\n- {p_primary}")
 
@@ -224,8 +233,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train AML Random Forest model")
     parser.add_argument("--dataset", dest="dataset_name", default=DEFAULT_DATASET_NAME)
     parser.add_argument("--artifact-suffix", default=DEFAULT_ARTIFACT_SUFFIX)
+    parser.add_argument("--algorithm", choices=["random_forest", "extra_trees", "gradient_boosting"], default="random_forest")
     args = parser.parse_args()
     train_aml_model(
         dataset_name=args.dataset_name,
         artifact_suffix=args.artifact_suffix,
+        algorithm=args.algorithm,
     )

@@ -1021,6 +1021,7 @@ async function loadUnifiedHistory() {
 // =========================================================================
 document.addEventListener('DOMContentLoaded', () => {
   refreshHealth();
+  setupModelManagement();
   setupTabs();
   setupEvalSwitcher();
   loadExistingAmlDatasets();
@@ -1028,6 +1029,86 @@ document.addEventListener('DOMContentLoaded', () => {
   loadUnifiedHistory();
   $('#refreshHealthTop')?.addEventListener('click', refreshHealth);
 });
+
+function modelManagePayload() {
+  const algorithm = $('#modelManageAlgorithm')?.value || 'random_forest';
+  const parameters = {
+    n_estimators: Number($('#modelManageEstimators')?.value || 150),
+    max_depth: Number($('#modelManageDepth')?.value || 10),
+    random_state: 42,
+  };
+  if (algorithm === 'gradient_boosting') parameters.learning_rate = 0.05;
+  else parameters.class_weight = 'balanced';
+  return {
+    model_type: $('#modelManageType')?.value || 'aml',
+    algorithm,
+    artifact_suffix: $('#modelManageSuffix')?.value || '_v3',
+    parameters,
+  };
+}
+
+async function loadModelManagement() {
+  const modelType = $('#modelManageType')?.value || 'aml';
+  try {
+    const result = await API.getModelConfig(modelType);
+    const config = result.config || {};
+    if ($('#modelManageAlgorithm')) $('#modelManageAlgorithm').value = config.algorithm || 'random_forest';
+    if ($('#modelManageEstimators')) $('#modelManageEstimators').value = config.parameters?.n_estimators || 150;
+    if ($('#modelManageDepth')) $('#modelManageDepth').value = config.parameters?.max_depth ?? 10;
+    if ($('#modelManageSuffix')) $('#modelManageSuffix').value = config.artifact_suffix || '_v3';
+    if ($('#modelManageStatus')) $('#modelManageStatus').textContent = `Sumber konfigurasi: ${result.source || 'default'}`;
+  } catch (error) {
+    if ($('#modelManageStatus')) $('#modelManageStatus').textContent = error.error || 'Konfigurasi gagal dimuat.';
+  }
+}
+
+async function refreshJoinProvenance() {
+  const datasetName = $('#v3DatasetSource')?.textContent?.trim() || '';
+  try {
+    const result = await API.getJoinProvenance(datasetName, 100000);
+    const provenance = result.provenance || {};
+    if ($('#joinProvenanceBody')) {
+      $('#joinProvenanceBody').innerHTML = (provenance.join_steps || []).map(step =>
+        `<tr><td>${escapeHtml(step.left)} → ${escapeHtml(step.right)}</td><td><code>${escapeHtml(step.key)}</code></td><td>${formatNumber(step.matched_rows)}</td><td>${formatNumber(step.unmatched_rows)}</td></tr>`
+      ).join('') || '<tr><td colspan="4">Tidak ada join.</td></tr>';
+    }
+    if ($('#joinProvenanceSummary')) {
+      $('#joinProvenanceSummary').textContent =
+        `Sumber ${escapeHtml(provenance.dataset_source || '')}: ${formatNumber(provenance.result?.rows)} baris hasil join, ` +
+        `${formatNumber(provenance.result?.columns)} kolom, ${formatNumber(provenance.result?.feature_count)} fitur model.`;
+    }
+  } catch (error) {
+    if ($('#modelManageStatus')) $('#modelManageStatus').textContent = error.error || 'Join provenance gagal.';
+  }
+}
+
+function setupModelManagement() {
+  loadModelManagement();
+  $('#modelManageType')?.addEventListener('change', loadModelManagement);
+  $('#modelSaveConfigBtn')?.addEventListener('click', async () => {
+    try {
+      const result = await API.saveModelConfig(modelManagePayload());
+      if ($('#modelManageStatus')) $('#modelManageStatus').textContent = `Konfigurasi tersimpan: ${result.config.algorithm} ${result.config.artifact_suffix}`;
+      toast('Konfigurasi model tersimpan.', 'ok');
+    } catch (error) {
+      if ($('#modelManageStatus')) $('#modelManageStatus').textContent = error.error || 'Gagal menyimpan.';
+      toast(error.error || 'Gagal menyimpan.', 'err');
+    }
+  });
+  $('#modelRetrainBtn')?.addEventListener('click', async () => {
+    try {
+      if ($('#modelManageStatus')) $('#modelManageStatus').textContent = 'Retraining dari case feedback berjalan...';
+      const result = await API.retrainModel(modelManagePayload());
+      if ($('#modelManageStatus')) $('#modelManageStatus').textContent =
+        `Retraining selesai: ${result.config.algorithm} ${result.config.artifact_suffix}; baris=${result.feedback_summary.transaction_rows}`;
+      toast('Retraining feedback selesai.', 'ok');
+    } catch (error) {
+      if ($('#modelManageStatus')) $('#modelManageStatus').textContent = error.error || 'Retraining gagal.';
+      toast(error.error || 'Retraining gagal.', 'err');
+    }
+  });
+  $('#joinRefreshBtn')?.addEventListener('click', refreshJoinProvenance);
+}
 
 window.onAuthSuccess = function() {
   refreshHealth();

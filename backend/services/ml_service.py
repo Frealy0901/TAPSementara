@@ -13,6 +13,10 @@ import numpy as np
 import pandas as pd
 
 from backend.aml.random_forest import FEATURES, NUMERIC, compute_risk_level
+from backend.services.model_management import (
+    resolve_metrics_artifact,
+    resolve_model_artifact,
+)
 from backend.config.paths import (
     PRIMARY_MODEL_PATH,
     PRIMARY_MODEL_FALLBACK_PATH,
@@ -40,13 +44,18 @@ def get_models() -> Tuple[Any, Optional[str], Any, Optional[str]]:
     global _MODEL, _MODEL_LOAD_ERROR, _AML_MODEL, _AML_LOAD_ERROR
 
     if _MODEL is None and _MODEL_LOAD_ERROR is None:
-        model_file = None
+        model_file = resolve_model_artifact("aml")
+        if not model_file.exists():
+            model_file = None
+        else:
+            model_file = model_file
         for cand in [
+            model_file,
             PRIMARY_MODEL_PATH,
             PRIMARY_MODEL_FALLBACK_PATH,
             LEGACY_MODEL_PATH,
         ]:
-            if cand.exists():
+            if cand is not None and cand.exists():
                 model_file = cand
                 break
         if model_file:
@@ -83,9 +92,10 @@ def get_fraud_model() -> Tuple[Any, Optional[str]]:
     """Loads and returns the fraud classification model."""
     global _FRAUD_MODEL, _FRAUD_LOAD_ERROR
     if _FRAUD_MODEL is None and _FRAUD_LOAD_ERROR is None:
-        if FRAUD_MODEL_PATH.exists():
+        fraud_path = resolve_model_artifact("fraud")
+        if fraud_path.exists():
             try:
-                _FRAUD_MODEL = joblib.load(FRAUD_MODEL_PATH)
+                _FRAUD_MODEL = joblib.load(fraud_path)
             except Exception as exc:
                 _FRAUD_LOAD_ERROR = f"{type(exc).__name__}: {exc}"
         else:
@@ -95,20 +105,22 @@ def get_fraud_model() -> Tuple[Any, Optional[str]]:
 
 def metrics_data() -> Dict[str, Any]:
     """Retrieve saved model training metrics."""
-    if not METRICS_PATH.exists():
+    metrics_path = resolve_metrics_artifact("aml")
+    if not metrics_path.exists():
         return {}
     try:
-        return json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+        return json.loads(metrics_path.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def fraud_metrics_data() -> Dict[str, Any]:
     """Retrieve saved fraud model training metrics."""
-    if not FRAUD_METRICS_PATH.exists():
+    metrics_path = resolve_metrics_artifact("fraud")
+    if not metrics_path.exists():
         return {}
     try:
-        return json.loads(FRAUD_METRICS_PATH.read_text(encoding="utf-8"))
+        return json.loads(metrics_path.read_text(encoding="utf-8"))
     except Exception:
         return {}
 

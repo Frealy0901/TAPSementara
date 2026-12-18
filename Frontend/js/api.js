@@ -101,6 +101,20 @@ const API = {
   async getFraudMetrics() {
     return this.getJson('/api/fraud-metrics');
   },
+  async getModelConfig(modelType = 'aml') {
+    return this.getJson(`/api/model-management/config?model_type=${encodeURIComponent(modelType)}`);
+  },
+  async saveModelConfig(payload) {
+    return this.postJson('/api/model-management/config', payload);
+  },
+  async retrainModel(payload) {
+    return this.postJson('/api/model-management/retrain', payload);
+  },
+  async getJoinProvenance(datasetName = '', maxRows = 100000) {
+    const params = new URLSearchParams({ max_rows: String(maxRows) });
+    if (datasetName) params.set('dataset_name', datasetName);
+    return this.getJson(`/api/model-management/join-provenance?${params.toString()}`);
+  },
   async getRules() {
     return this.getJson('/api/rules');
   },

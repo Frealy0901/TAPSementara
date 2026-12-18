@@ -31,7 +31,7 @@ from backend.config.paths import FRAUD_MODELS_DIR, PROJECT_ROOT as CONFIG_ROOT
 from backend.fraud.isolation_forest import FRAUD_FEATURES
 from backend.services.model_training import (
     chronological_split,
-    make_random_forest_pipeline,
+    make_model_pipeline,
     select_f1_threshold,
 )
 from backend.services.training_data import load_and_enrich_data
@@ -49,6 +49,9 @@ def train_fraud_model(
     max_rows: int | None = 100000,
     dataset_name: str | None = DEFAULT_DATASET_NAME,
     artifact_suffix: str = DEFAULT_ARTIFACT_SUFFIX,
+    algorithm: str = "random_forest",
+    parameters: dict | None = None,
+    training_frame: pd.DataFrame | None = None,
 ):
     """Train and persist the supervised Fraud Random Forest model."""
     t_start = time.time()
@@ -58,7 +61,9 @@ def train_fraud_model(
     print("MEMULAI PELATIHAN MODEL FRAUD RANDOM FOREST (SUPERVISED)")
     print("=" * 70)
 
-    df = load_and_enrich_data(max_rows=max_rows, dataset_name=dataset_name)
+    df = training_frame.copy() if training_frame is not None else load_and_enrich_data(
+        max_rows=max_rows, dataset_name=dataset_name
+    )
     print(f"Total baris dimuat: {len(df):,}")
     dataset_source = str(df.attrs.get("dataset_source", "unknown"))
     print(f"Sumber data: {dataset_source}")
@@ -97,7 +102,7 @@ def train_fraud_model(
         )
 
     print("\nMelatih supervised Random Forest...")
-    model = make_random_forest_pipeline()
+    model = make_model_pipeline(algorithm, parameters)
     t_fit = time.time()
     model.fit(train_df[FRAUD_FEATURES], train_df["target"])
     print(f"Pelatihan selesai dalam {time.time() - t_fit:.2f} detik.")
@@ -165,7 +170,8 @@ def train_fraud_model(
 
     metrics = {
         "model_name": "FraudRandomForest",
-        "algorithm": "RandomForestClassifier (Supervised)",
+        "algorithm": algorithm,
+        "classifier": model.named_steps["classifier"].__class__.__name__,
         "dataset_source": dataset_source,
         "target_label_column": target_column,
         "artifact_suffix": artifact_suffix,
@@ -198,9 +204,10 @@ def train_fraud_model(
         "pattern_detection_rates": pattern_breakdown,
     }
 
-    model_path = FRAUD_MODELS_DIR / (
-        f"fcip_fraud_isolation_forest_pipeline{artifact_suffix}.joblib"
-    )
+    if algorithm == "random_forest":
+        model_path = FRAUD_MODELS_DIR / f"fcip_fraud_isolation_forest_pipeline{artifact_suffix}.joblib"
+    else:
+        model_path = FRAUD_MODELS_DIR / f"fcip_fraud_{algorithm}_pipeline{artifact_suffix}.joblib"
     joblib.dump(model, model_path)
     print(f"\nModel tersimpan di:\n- {model_path}")
 
@@ -277,8 +284,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train Fraud Random Forest model")
     parser.add_argument("--dataset", dest="dataset_name", default=DEFAULT_DATASET_NAME)
     parser.add_argument("--artifact-suffix", default=DEFAULT_ARTIFACT_SUFFIX)
+    parser.add_argument("--algorithm", choices=["random_forest", "extra_trees", "gradient_boosting"], default="random_forest")
     args = parser.parse_args()
     train_fraud_model(
         dataset_name=args.dataset_name,
         artifact_suffix=args.artifact_suffix,
+        algorithm=args.algorithm,
     )

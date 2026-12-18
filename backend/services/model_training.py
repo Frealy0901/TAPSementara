@@ -4,7 +4,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    GradientBoostingClassifier,
+    RandomForestClassifier,
+)
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import precision_recall_curve
 from sklearn.pipeline import Pipeline
@@ -20,8 +24,49 @@ def _categorical_object_array(values) -> np.ndarray:
     return array
 
 
-def make_random_forest_pipeline() -> Pipeline:
-    """Create the shared preprocessing and regularized classifier pipeline."""
+SUPPORTED_ALGORITHMS = ("random_forest", "extra_trees", "gradient_boosting")
+
+
+def make_model_pipeline(algorithm: str = "random_forest", parameters: dict | None = None) -> Pipeline:
+    """Create preprocessing and one of the supported supervised classifiers."""
+    algorithm = str(algorithm or "random_forest").strip().lower()
+    if algorithm not in SUPPORTED_ALGORITHMS:
+        raise ValueError(f"Algoritma tidak didukung: {algorithm}")
+    params = dict(parameters or {})
+    random_state = int(params.pop("random_state", 42))
+
+    if algorithm == "random_forest":
+        classifier = RandomForestClassifier(
+            n_estimators=int(params.pop("n_estimators", 150)),
+            max_depth=params.pop("max_depth", 10),
+            min_samples_leaf=int(params.pop("min_samples_leaf", 4)),
+            min_samples_split=int(params.pop("min_samples_split", 10)),
+            max_features=params.pop("max_features", "sqrt"),
+            class_weight=params.pop("class_weight", "balanced"),
+            random_state=random_state,
+            n_jobs=-1,
+        )
+    elif algorithm == "extra_trees":
+        classifier = ExtraTreesClassifier(
+            n_estimators=int(params.pop("n_estimators", 200)),
+            max_depth=params.pop("max_depth", 12),
+            min_samples_leaf=int(params.pop("min_samples_leaf", 2)),
+            min_samples_split=int(params.pop("min_samples_split", 10)),
+            max_features=params.pop("max_features", "sqrt"),
+            class_weight=params.pop("class_weight", "balanced"),
+            random_state=random_state,
+            n_jobs=-1,
+        )
+    else:
+        classifier = GradientBoostingClassifier(
+            n_estimators=int(params.pop("n_estimators", 150)),
+            learning_rate=float(params.pop("learning_rate", 0.05)),
+            max_depth=int(params.pop("max_depth", 3)),
+            random_state=random_state,
+        )
+    if params:
+        raise ValueError(f"Parameter tidak didukung: {', '.join(sorted(params))}")
+
     numeric_pipe = Pipeline([
         ("imputer", SimpleImputer(strategy="median", add_indicator=False))
     ])
@@ -37,17 +82,12 @@ def make_random_forest_pipeline() -> Pipeline:
         ("numeric", numeric_pipe, NUMERIC),
         ("categorical", categorical_pipe, CATEGORICAL),
     ])
-    clf = RandomForestClassifier(
-        n_estimators=150,
-        max_depth=10,
-        min_samples_leaf=4,
-        min_samples_split=10,
-        max_features="sqrt",
-        class_weight="balanced",
-        random_state=42,
-        n_jobs=-1,
-    )
-    return Pipeline([("preprocessor", prep), ("classifier", clf)])
+    return Pipeline([("preprocessor", prep), ("classifier", classifier)])
+
+
+def make_random_forest_pipeline() -> Pipeline:
+    """Backward-compatible Random Forest pipeline factory."""
+    return make_model_pipeline("random_forest")
 
 
 def chronological_split(
