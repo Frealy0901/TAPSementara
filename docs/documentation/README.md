@@ -1,13 +1,11 @@
 # Dokumentasi Evaluasi Model
 
 Dokumen evaluasi AML dan Fraud disimpan di folder ini sebagai sumber utama.
-Laporan historis per versi dipertahankan agar hasilnya dapat dibandingkan tanpa
-menduplikasi file di root repository.
+Laporan per versi dipertahankan agar hasil dapat dibandingkan.
 
 ## Panduan Demo
 
 - [Status dan cara demo MVP FCIP](./DEMO_MVP_GUIDE.md)
-- [Panduan pembuktian train, validation, test, dan evaluasi AML/Fraud V3 (PDF)](./Panduan_Pembuktian_Model_AML_Fraud_V3.pdf)
 
 ## AML
 
@@ -28,3 +26,7 @@ menduplikasi file di root repository.
 Laporan v3 menggunakan dataset dan label sintetis. Metrik train, validation,
 dan test menunjukkan kinerja pada skenario generator, bukan bukti performa pada
 transaksi nyata atau hasil investigasi.
+
+Repository implementasi: `https://github.com/TomasBeckett/CP_GroupA.git`.
+Status Supabase, migration, dan deployment live didasarkan pada hasil verifikasi
+pada lingkungan yang digunakan.

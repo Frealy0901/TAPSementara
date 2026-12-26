@@ -38,6 +38,9 @@ Seluruh dataset dikelompokkan secara terstruktur berdasarkan domain fungsionalny
   record baris karantina serta tabel `monitoring_rules` dengan rule demo. Jalankan
   di Supabase SQL Editor sebelum menggunakan rule management atau unified upload
   yang menyimpan baris karantina.
+- **`migrations/003_model_management.sql`**: Migration tabel
+  `model_configurations` untuk penyimpanan konfigurasi algoritma, suffix artefak,
+  parameter, dan status aktif model.
 - **`migrations/001_initial_schema.sql`**: Skema historis MySQL/MariaDB; bukan
   migration PostgreSQL Supabase.
 

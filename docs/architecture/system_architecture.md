@@ -1,85 +1,87 @@
-# Arsitektur Sistem Financial Crime Intelligence Platform (FCIP)
+# Arsitektur Sistem FCIP
 
-Dokumen ini menjelaskan rancangan arsitektur tingkat tinggi (high-level architecture), alur data inferensi Machine Learning, mekanisme Role-Based Access Control (RBAC), serta integritas basis data platform FCIP.
+Dokumen ini adalah ringkasan arsitektur implementasi pada repository
+CP_GroupA. Status deployment live perlu diverifikasi pada lingkungan yang digunakan.
 
----
+## Komponen Tingkat Tinggi
 
-## 🏛️ Diagram Arsitektur Tingkat Tinggi
-
-```
-                  +-------------------------------------------------+
-                  |         Browser Client (Jinja2/HTML/CSS/JS)     |
-                  |                Frontend/pages/                  |
-                  +-----------------------+-------------------------+
-                                          |
-                                HTTP / REST API (Port 5001)
-                                          |
-                                          v
-+-----------------------------------------------------------------------------------+
-|                            FCIP Modular Backend Flask                             |
-|                                                                                   |
-|  +-------------------+  +-------------------+  +-------------------+              |
-|  |    auth_routes    |  | dashboard_routes  |  |   dataset_routes  |              |
-|  +---------+---------+  +---------+---------+  +---------+---------+              |
-|            |                      |                      |                        |
-|            v                      v                      v                        |
-|  +-------------------+  +-------------------+  +-------------------+              |
-|  |   auth_service    |  |    ml_service     |  |  dataset_service  |              |
-|  | (JWT HMAC-SHA256) |  | (RF Model Caching)|  | (Feature Enrich)  |              |
-|  +---------+---------+  +---------+---------+  +---------+---------+              |
-|            |                      |                      |                        |
-|            v                      v                      v                        |
-|  +-------------------+  +-------------------+  +-------------------+              |
-|  |  Database Utility |  |  aml/random_forest|  |   fraud/detector  |              |
-|  | (utils/db.py)     |  | (46 Feature Pipeline) (Heuristik & Aturan)              |
-|  +---------+---------+  +---------+---------+  +-------------------+              |
-+------------|----------------------|-----------------------------------------------+
-             |                      |
-             v                      v
-+------------------------+  +-------------------------------------------------------+
-|  Local MariaDB (3306)  |  |                 File System Repositories              |
-|   financial_crime      |  |                                                       |
-|                        |  | - backend/models/aml/ (Model .joblib & metrik)         |
-| - users                |  | - database/dataset/ (Customer, Device, Account, TX)   |
-| - transactions         |  | - database/dataset/transaction/staging_uploads/       |
-| - alerts               |  +-------------------------------------------------------+
-| - investigations       |
-| - audit_logs           |
-| - upload_batches       |
-+------------------------+
+```text
+Browser
+  |
+  | HTTP/REST
+  v
+Frontend Jinja2/HTML/CSS/JavaScript
+  |
+  | API
+  v
+Flask application (backend/app.py)
+  |-- routes/auth
+  |-- routes/dashboard
+  |-- routes/dataset
+  |-- routes/predict
+  `-- routes/rules
+  |
+  |-- services/auth
+  |-- services/ML
+  |-- services/dataset
+  `-- services/demo & monitoring
+  |
+  +--> Supabase/PostgreSQL
+  +--> artefak model lokal
+  `--> staging/runtime temporary
 ```
 
----
+## Persistence
 
-## 🔄 Alur Scoring Transaksi (Inference Pipeline)
+Implementasi operasional saat ini menggunakan **Supabase PostgreSQL** melalui
+utilitas koneksi PostgreSQL/psycopg. Komponen kompatibilitas atau skrip legacy
+MariaDB/MySQL tidak menjadi arsitektur database utama sistem.
 
-1. **Input Transaksi**: Transaksi diterima melalui endpoint `/api/predict` (real-time single) atau `/api/datasets/upload` (batch file).
-2. **Pengayaan Fitur (Feature Enrichment)**:
-   - Data nasabah, perangkat, merchant, dan rekening digabungkan berdasarkan ID relasi.
-   - Fitur historis (frekuensi transaksi 1 jam, 24 jam, nominal akumulasi) dihitung secara run-time.
-   - Fitur waktu (jam, hari dalam minggu, bulan) diekstraksi dari timestamp UTC.
-3. **Inferensi Model Machine Learning**:
-   - Skema 46 fitur (20 numerik, 26 kategorikal) dimasukkan ke dalam Pipeline Random Forest (`fcip_aml_random_forest_pipeline.joblib`).
-   - Probabilitas kelas mencurigakan dihitung (`predict_proba`).
-4. **Penetapan Tingkat Risiko (Risk Tiering)**:
-   - Skor >= 0.80 -> **CRITICAL** (Merah Pekat)
-   - Skor 0.60 - 0.79 -> **HIGH** (Merah Muda)
-   - Skor 0.30 - 0.59 -> **MEDIUM** (Kuning)
-   - Skor < 0.30 -> **LOW** (Biru/Hijau)
-5. **Pencatatan Alerts**: Transaksi yang melampaui ambang batas batas peringatan disimpan ke database dan ditampilkan di antrean alert real-time.
+Skema target bootstrap berada pada `database/schema_supabase.sql`. Perubahan
+MVP/fitur tambahan berada pada `database/migrations/`.
 
----
+## Alur Inference
 
-## 🛡️ Sistem Otorisasi dan Keamanan (RBAC)
+1. Transaksi diterima dari endpoint tunggal atau upload batch.
+2. Fitur waktu, nominal, relasional, dan riwayat diturunkan atau digabungkan.
+3. Pipeline preprocessing mengisi nilai numerik/kategorikal yang hilang.
+4. Model AML/Fraud menghasilkan skor probabilitas.
+5. Threshold/aturan menentukan prediksi dan alert sesuai jalur implementasi.
+6. Hasil dapat dipersistkan ke Supabase dan ditampilkan pada UI.
 
-Autentikasi menggunakan JSON Web Token (JWT) yang ditandatangani menggunakan algoritma HMAC-SHA256 dengan secret key aman.
+Model AML dan Fraud V3 yang tersimpan menggunakan supervised Random Forest.
+Nama artefak Fraud lama dapat mengandung `isolation_forest`, tetapi bukan bukti
+bahwa algoritma aktif adalah Isolation Forest.
 
-| Role | Izin Modul | Otoritas Endpoint |
-|---|---|---|
-| **admin** | Manajemen Pengguna & Persetujuan Akun | `/api/admin/*`, seluruh endpoint baca/tulis |
-| **analyst** | Scoring & Pengunggahan Dataset | `/api/datasets/upload`, `/api/predict`, monitoring |
-| **investigator** | Analisis Kasus & Pembuatan Laporan | `/api/cases`, pembacaan alert, investigasi |
-| **supervisor** | Tinjauan Alert & Delegasi Kasus | Review alerts, persetujuan investigasi |
-| **auditor** | Pemeriksaan Kepatuhan & Log Audit | `/api/audit-logs`, pemantauan read-only |
+## Alur Training Relasional
 
-Seluruh endpoint sensitif dilindungi dengan decorator `@require_roles(*roles)` yang memeriksa token otentikasi di header `Authorization: Bearer <token>`.
+`training_data.py` membangun matriks fitur dari lima sumber:
+
+```text
+transactions -> accounts -> customers
+transactions -> devices
+transactions -> merchants
+```
+
+Tabel gabungan digunakan untuk menghasilkan fitur 46 kolom serta fitur riwayat.
+Diagram dan dokumentasi mencantumkan key join:
+
+- transactions.account_id -> accounts.account_id;
+- accounts.customer_id -> customers.customer_id;
+- transactions.device_id -> devices.device_id;
+- transactions.merchant_id -> merchants.merchant_id.
+
+## Otorisasi
+
+Autentikasi menggunakan token gaya JWT yang ditandatangani HMAC-SHA256 pada
+implementasi lokal dan dibatasi oleh decorator role. Konfigurasi dan deployment
+Supabase Auth atau provider lain diperlakukan sebagai komponen yang terpisah.
+
+## Batas Klaim
+
+- Artefak V3 dievaluasi pada data sintetis.
+- Hasil V3 tidak merupakan bukti performa transaksi nyata atau kesiapan produksi.
+- Status upload, quarantine, rules, graph, dan screening dibedakan sebagai
+  MVP/demo atau implementasi yang terverifikasi pada database live.
+- Retraining berbasis case dinyatakan parsial sampai seluruh alur data,
+  evaluasi, approval, dan activation terverifikasi.

@@ -16,7 +16,7 @@ FCIP/
 │   ├── routes/               # Blueprint modular (auth, dashboard, datasets, predict)
 │   ├── services/             # Logika bisnis (auth, ML scoring, dataset, training_data)
 │   ├── aml/                  # Skema 46 fitur AML & modul training (train.py)
-│   ├── fraud/                # Deteksi Fraud, Isolation Forest, processor & training (train.py)
+│   ├── fraud/                # Deteksi Fraud, modul legacy, processor & training Random Forest (train.py)
 │   ├── models/               # Artefak model terlatih (.joblib) & metrik evaluasi (.json)
 │   ├── utils/                # Konektor PostgreSQL / Supabase (db.py)
 │   ├── config/               # Resolusi path dinamis (paths.py) & konfigurasi .env (settings.py)
@@ -32,12 +32,12 @@ FCIP/
 │
 ├── database/                 # Skema basis data, dataset, migrasi, dan seeder
 │   ├── dataset/              # Dataset terpartisi (customer, device, account, transaction, aml, fraud)
-│   ├── migrations/           # Skema database dan migration Supabase
-│   ├── seeds/                # Skrip seeding data ke MariaDB
+│   ├── migrations/           # Migration skema Supabase/PostgreSQL
+│   ├── seeds/                # Skrip seed legacy/historis
 │   ├── schema_supabase.sql   # Skema bootstrap PostgreSQL / Supabase
 │   ├── db.py                 # Utilitas database standalone untuk skrip seeding
 │   ├── init_database.py      # Inisialisasi struktur tabel database
-│   ├── import_fcip_data.py   # Impor data sintetis ke MariaDB
+│   ├── import_fcip_data.py   # Skrip impor historis dan komponen non-utama
 │   └── README.md
 │
 ├── docs/                     # Dokumentasi arsitektur & laporan evaluasi model
@@ -67,7 +67,10 @@ FCIP/
    ```
 2. Jalankan `database/schema_supabase.sql` di Supabase SQL Editor untuk bootstrap skema.
 3. Jalankan `database/migrations/002_demo_mvp.sql` untuk penyimpanan karantina dan monitoring rules demo.
-4. Salin `.env.example` menjadi `.env` dan sesuaikan kredensial:
+4. Jalankan migration tambahan yang diperlukan oleh deployment dan verifikasi
+   keberadaan tabel/kolom di proyek Supabase target. Komponen MariaDB/MySQL dan
+   skrip legacy diperlakukan sebagai komponen historis/kompatibilitas.
+5. Salin `.env.example` menjadi `.env` dan sesuaikan kredensial:
    ```ini
    DATABASE_URL=postgresql://postgres:<password>@<host>:5432/postgres?sslmode=require
    SECRET_KEY=fcip-secret-token-key-2026-indonesia

@@ -48,10 +48,10 @@
 | SUSPICIOUS  |   20000 |
 | NORMAL      |    2500 |
 
-## 6. Notes for Isolation Forest
+## 6. Notes for model evaluation
 `aml_type` and `aml_label` are reference/evaluation columns and must NOT be included as model input features.
 Do not use `synthetic_pattern` as an input feature because it directly identifies the generated pattern group.
-Isolation Forest is an unsupervised anomaly-detection algorithm. This balanced sample is suitable for controlled group-wise experiments, but it does not represent real-world AML prevalence. Retain the original dataset or an untouched original-distribution test set for additional evaluation.
+This report describes sampling and controlled group-wise evaluation. It should not be read as evidence of real-world AML prevalence or as a description of every active model in the current V3 pipeline. Current AML/Fraud V3 artifacts use supervised Random Forest training/evaluation; algorithm and artifact names in older modules or reports should be checked against the active training scripts and metrics.
 
 ## 7. Result
 Sampling and validation completed successfully.

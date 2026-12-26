@@ -14,6 +14,7 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `dashboard_routes.py`: Rendering halaman Jinja2, penyajian aset (`/static/*` & `/Assets/*`), statistik dashboard, stream alerts, manajemen kasus (`/api/cases/*` termasuk `/api/cases/investigators`), serta reporting (`/api/reporting/stats`, `/api/reporting/export`).
   - `dataset_routes.py`: Deteksi dataset, quarantine baris upload, pemrosesan batch unified, entity resolution demo, party-risk/graph APIs, screening sintetis, monitoring skor, riwayat batch, dan generator data dummy.
   - `rule_routes.py`: Rule management Supabase serta evaluasi rule server-side dengan role authorization.
+  - `model_routes.py`: API konfigurasi model, ringkasan feedback, provenance join, dan retraining berbasis case yang masih parsial.
   - `predict_routes.py`: Inferensi prediksi transaksi tunggal real-time (`/api/predict`, `/api/predict/fraud`).
 - **`services/`**:
   - `auth_service.py`: Token JWT HMAC-SHA256, decorator `@require_roles`, dan pencatatan audit log.
@@ -21,12 +22,13 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `dataset_service.py`: Penggabungan data referensi, scoring batch, dan registry dataset staging.
   - `entity_resolution.py`, `party_risk.py`, `monitoring_rules.py`, `demo_compliance.py`: Logika demo deterministik untuk resolusi identitas, agregasi risiko, rule DSL, screening sintetis, dan distribusi skor.
   - `training_data.py`: Loader dataset relasional & perhitungan fitur historis transaksi bersama untuk pipeline training AML & Fraud.
+  - `model_management.py`: Konfigurasi/pemilihan pipeline model, penyusunan data feedback, provenance join, dan entry retraining dari case.
   - `generate_training_dataset.py`: Generator dataset transaksi sintetis berlabel untuk training dan validasi alur model; bukan data untuk menyatakan performa produksi.
 - **`aml/`**:
   - `random_forest.py`: Skema 46 fitur AML, preprocessing `prepare_aml_features`, dan tier risiko.
   - `train.py`: Skrip pelatihan ulang model Supervised Random Forest AML (`python -m backend.aml.train`).
 - **`fraud/`**:
-  - `isolation_forest.py`: Implementasi legacy `FraudIsolationForest`; artefak Fraud v3 aktif adalah Random Forest terawasi.
+  - `isolation_forest.py`: Implementasi Fraud legacy berbasis Isolation Forest; artefak Fraud v3 aktif pada pipeline training saat ini adalah supervised Random Forest.
   - `detector.py`: Aturan heuristik fraud & skor anomali.
   - `processor.py`: Mesin validasi relasional 5 dataset, feature engineering, dan batch scoring ke Supabase PostgreSQL.
   - `train.py`: Skrip pelatihan ulang model supervised Random Forest Fraud (`python -m backend.fraud.train`).
@@ -36,6 +38,14 @@ Layanan backend Flask berbasis modular yang menyediakan REST API untuk autentika
   - `settings.py`: Pemuatan konfigurasi database dan kunci JWT dari `.env`.
 - **`utils/`**:
   - `db.py`: Pengelola koneksi PostgreSQL / Supabase (`get_raw_connection`, `get_db_cursor`, `check_connection`).
+
+## Batas Implementasi Model Management
+
+Pilihan Random Forest, Extra Trees, dan Gradient Boosting dapat diproses pada
+pipeline source code, tetapi hanya Random Forest V3 yang saat ini memiliki
+artefak dan metrik evaluasi V3 lengkap. Konfigurasi/retraining berbasis case
+belum dinyatakan end-to-end sampai artefak baru dilatih, dievaluasi, dan
+diaktifkan melalui proses yang terverifikasi.
 
 ---
 
